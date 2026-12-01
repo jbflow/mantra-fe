@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AppController from "./AppController";
 
 const speech = vi.hoisted(() => ({ final: undefined as ((text: string) => void) | undefined }));
+const tts = vi.hoisted(() => ({ speak: vi.fn() }));
 
 vi.mock("@/domains/speech/RecognitionService", () => ({
   RecognitionService: class {
@@ -19,6 +20,13 @@ vi.mock("@/domains/speech/RecognitionService", () => ({
 
 vi.mock("@/domains/speech/WhisperRecognitionService", () => ({
   WhisperRecognitionService: class {},
+}));
+
+vi.mock("@/domains/speech/TtsService", () => ({
+  TtsService: class {
+    speak(text: string) { tts.speak(text); }
+    cancel() {}
+  },
 }));
 
 class MockWebSocket {
@@ -79,6 +87,7 @@ describe("AppController MIP integration", () => {
     });
     MockWebSocket.instances = [];
     speech.final = undefined;
+    tts.speak.mockClear();
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -205,5 +214,65 @@ describe("AppController MIP integration", () => {
     await mount();
     const socket = await say("play");
     expect(socket?.url).toBe("ws://localhost:4321");
+  });
+
+  it("speaks a short confirmation for each successful result by default", async () => {
+    await mount();
+    const socket = await say("play");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["one"], status: "accepted" });
+      socket!.receive({ type: "result", id: "one", status: "ok" });
+    });
+    expect(tts.speak).toHaveBeenCalledWith("Playing");
+  });
+
+  it("speaks the error message when a result fails", async () => {
+    await mount();
+    const socket = await say("mute bass");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["one"], status: "accepted" });
+      socket!.receive({ type: "result", id: "one", status: "error", details: { message: "Target track not found" } });
+    });
+    expect(tts.speak).toHaveBeenCalledWith("Target track not found");
+  });
+
+  it("stops speaking results when Speak command results is turned off", async () => {
+    await mount();
+    const toggle = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+      .find((input) => input.closest("label")?.textContent?.includes("Speak command results"))!;
+    await act(async () => toggle.click());
+
+    const socket = await say("play");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["one"], status: "accepted" });
+      socket!.receive({ type: "result", id: "one", status: "ok" });
+    });
+    expect(tts.speak).not.toHaveBeenCalled();
+  });
+
+  it("stores and displays the session state pushed by the remote script", async () => {
+    await mount();
+    const socket = await say("play");
+    await act(async () => {
+      socket!.receive({
+        type: "state",
+        state: {
+          tracks: [{ index: 0, name: "Bass", mute: false, solo: false, arm: false, volume: 0, devices: [], clips: [] }],
+          return_tracks: [],
+          master: { volume: 0 },
+          scenes: [],
+          selected_track: "Bass",
+          selected_device: null,
+          tempo: 120,
+          time_signature: "4/4",
+          is_playing: true,
+          record_mode: false,
+          loop: false,
+        },
+      });
+    });
+    expect(container.textContent).toContain("1 track");
+    expect(container.textContent).toContain("120 BPM");
+    expect(container.textContent).toContain("playing");
   });
 });

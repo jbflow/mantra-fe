@@ -4,9 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { parseTextToIntents } from "mantra-engine";
 import type { Intent } from "musical-intent-protocol";
 import { MidiRouter } from "@/domains/midi/MidiRouter";
-import { DawSocket, type DawMessage } from "@/domains/websocket";
+import { DawSocket, type DawMessage, type DawSessionState } from "@/domains/websocket";
 import { RecognitionService } from "@/domains/speech/RecognitionService";
 import { WhisperRecognitionService } from "@/domains/speech/WhisperRecognitionService";
+import { TtsService } from "@/domains/speech/TtsService";
+import { describeResult } from "@/domains/speech/ResultSpeech";
 import {
   WHISPER_MODELS,
   type RecognitionEngineId,
@@ -80,6 +82,8 @@ export default function AppController() {
   const [midiReady, setMidiReady] = useState(false);
   const [midiNote, setMidiNote] = useState(60);
   const [learningMidi, setLearningMidi] = useState(false);
+  const [speakResponses, setSpeakResponses] = useState(true);
+  const [sessionState, setSessionState] = useState<DawSessionState | null>(null);
   const webSpeechLanguage = recognitionEngine === "web-speech" ? language : undefined;
 
   const dawSocketRef = useRef<DawSocket | null>(null);
@@ -93,7 +97,12 @@ export default function AppController() {
   const midiNoteRef = useRef(60);
   const startSpeakingRef = useRef<() => void>(() => undefined);
   const processTranscriptRef = useRef<(text: string) => Promise<void>>(async () => undefined);
+  const ttsRef = useRef<TtsService | null>(null);
+  const speakResponsesRef = useRef(speakResponses);
+  const intentByIdRef = useRef<Map<string, Intent>>(new Map());
+  const pendingBatchRef = useRef<Intent[]>([]);
   wakeEnabledRef.current = wakeEnabled;
+  speakResponsesRef.current = speakResponses;
 
   const addActivity = (label: string, kind: ActivityItem["kind"]) => {
     setActivity((items) => [makeActivity(label, kind), ...items].slice(0, 8));
@@ -113,6 +122,7 @@ export default function AppController() {
         whisperModel?: string;
         engineUrl?: string;
         midiNote?: number;
+        speakResponses?: boolean;
       } | null;
       if (preferences?.wakePhrase && WAKE_PHRASES.includes(preferences.wakePhrase)) {
         setWakePhrase(preferences.wakePhrase);
@@ -126,6 +136,7 @@ export default function AppController() {
       if (savedWhisperModel) setWhisperModel(savedWhisperModel.id);
       if (preferences?.engineUrl) setEngineUrl(preferences.engineUrl);
       if (typeof preferences?.midiNote === "number") setMidiNote(preferences.midiNote);
+      if (typeof preferences?.speakResponses === "boolean") setSpeakResponses(preferences.speakResponses);
     } catch {
       storage.removeItem(PREFERENCES_STORAGE_KEY);
     }
@@ -142,9 +153,24 @@ export default function AppController() {
       recognitionEngine,
       whisperModel,
       engineUrl,
-      midiNote
+      midiNote,
+      speakResponses
     }));
-  }, [engineUrl, hydrated, language, midiNote, recognitionEngine, wakePhrase, whisperModel, workflows]);
+  }, [engineUrl, hydrated, language, midiNote, recognitionEngine, speakResponses, wakePhrase, whisperModel, workflows]);
+
+  useEffect(() => {
+    try {
+      const tts = new TtsService();
+      ttsRef.current = tts;
+      return () => {
+        tts.cancel();
+        if (ttsRef.current === tts) ttsRef.current = null;
+      };
+    } catch {
+      ttsRef.current = null;
+      return undefined;
+    }
+  }, []);
 
   useEffect(() => {
     lastIntentRef.current = undefined;
@@ -181,6 +207,11 @@ export default function AppController() {
     const onMessage = (message: DawMessage) => {
       if (message.type === "ack") {
         addActivity(`Accepted ${message.ids.length} action${message.ids.length === 1 ? "" : "s"}`, "received");
+        message.ids.forEach((id, index) => {
+          const intent = pendingBatchRef.current[index];
+          if (intent) intentByIdRef.current.set(id, intent);
+        });
+        pendingBatchRef.current = [];
       } else if (message.type === "result") {
         const details = message.details === undefined
           ? ""
@@ -188,10 +219,17 @@ export default function AppController() {
         const label = `Ableton result ${message.status}: ${message.id}${details}`;
         if (message.status === "error") setError(label);
         addActivity(label, message.status === "ok" ? "received" : "error");
+        if (speakResponsesRef.current) {
+          const intent = intentByIdRef.current.get(message.id);
+          ttsRef.current?.speak(describeResult(intent, message.status, message.details));
+        }
+        intentByIdRef.current.delete(message.id);
       } else if (message.type === "error") {
         const label = `${message.code}: ${message.message}`;
         setError(label);
         addActivity(label, "error");
+      } else if (message.type === "state") {
+        setSessionState(message.state);
       }
     };
 
@@ -266,6 +304,7 @@ export default function AppController() {
       }
       socket.send({ type: "intent", payload: result.intents, source: "ui" });
       lastIntentRef.current = result.intents[result.intents.length - 1];
+      pendingBatchRef.current = result.intents;
       addActivity(`Sent ${result.intents.length} MIP intent${result.intents.length === 1 ? "" : "s"}`, "sent");
       return true;
     } catch (cause) {
@@ -595,6 +634,14 @@ export default function AppController() {
           <span>ABLETON</span>
           <strong>{connectionStatus}</strong>
         </div>
+        {sessionState && (
+          <div className="topbar-status session-status" aria-live="polite">
+            <span>SESSION</span>
+            <strong>
+              {sessionState.tracks.length} track{sessionState.tracks.length === 1 ? "" : "s"} · {sessionState.tempo} BPM · {sessionState.is_playing ? "playing" : "stopped"}
+            </strong>
+          </div>
+        )}
         <div className="endpoint-control">
           <label htmlFor="engine-url">Ableton WebSocket</label>
           <input id="engine-url" value={engineUrl} onChange={(event) => setEngineUrl(event.target.value)} />
@@ -686,6 +733,14 @@ export default function AppController() {
             <label className="toggle-label wake-toggle">
               <input type="checkbox" checked={wakeEnabled} onChange={(event) => setWakeEnabled(event.target.checked)} />
               <span>Listen for wake word</span>
+            </label>
+            <label className="toggle-label speak-toggle">
+              <input
+                type="checkbox"
+                checked={speakResponses}
+                onChange={(event) => setSpeakResponses(event.target.checked)}
+              />
+              <span>Speak command results</span>
             </label>
             <div className="transcript-box" aria-live="polite" aria-atomic="false">
               <span className="eyebrow">TRANSCRIPT</span>

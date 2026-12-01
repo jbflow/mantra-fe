@@ -67,6 +67,7 @@ a:focus-visible {
 .brand-name span { color: var(--green); font-weight: 500; }
 .topbar-status { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; }
 .topbar-status strong { color: var(--ink); font-size: 11px; letter-spacing: 0; text-transform: capitalize; }
+.session-status strong { text-transform: none; }
 .status-dot,.voice-indicator,.activity-mark { width: 8px; height: 8px; display: inline-block; border-radius: 50%; background: #9aa8a0; }
 .status-connected,.voice-wake { background: #36a979; box-shadow: 0 0 0 3px rgb(54 169 121 / 14%); }
 .status-connecting,.voice-processing { background: #d29a31; }
@@ -95,6 +96,7 @@ a:focus-visible {
 .toggle-label { display: flex; align-items: center; gap: 9px; color: var(--ink); font-size: 12px; font-weight: 560; }
 .toggle-label input { width: 16px; height: 16px; accent-color: var(--green); }
 .wake-toggle { padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.speak-toggle { padding: 12px 0 0; }
 .transcript-box { min-height: 80px; padding: 12px; border: 1px solid var(--line); border-radius: 5px; background: #f7f9f6; }
 .transcript-box p { min-height: 22px; margin: 6px 0 0; color: var(--ink); overflow-wrap: anywhere; }
 .typed-command-form { margin-top: 12px; }

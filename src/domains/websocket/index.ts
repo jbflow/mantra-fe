@@ -1,2 +1,2 @@
 export { DawSocket } from "./DawSocket";
-export type { DawMessage, DawRequest } from "./MessageTypes";
+export type { DawMessage, DawRequest, DawSessionState, DawTrackState } from "./MessageTypes";
