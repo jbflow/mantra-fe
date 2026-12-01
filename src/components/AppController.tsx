@@ -286,7 +286,19 @@ export default function AppController() {
   const runTextAction = (socket: DawSocket, text: string) => {
     if (!text.trim()) return false;
     try {
-      const result = parseTextToIntents(text);
+      const result = parseTextToIntents(text, {
+        tracks: sessionState?.tracks,
+        scenes: sessionState?.scenes,
+        selectedTrack: sessionState?.selected_track,
+        selectedDevice: sessionState?.selected_device,
+        previousIntent: lastIntentRef.current
+      });
+      if (result.clarifications?.length) {
+        const message = result.clarifications.join(" ");
+        setError(message);
+        addActivity(message, "error");
+        return false;
+      }
       if (result.errors?.length) {
         const missingTrackRole = result.errors.some((issue) =>
           /^Unrecognized intent: "(?:create|add|new)\s+(?:(?:a|an)\s+)?(?:(?:midi|audio)\s+)?track"$/i.test(issue)

@@ -156,6 +156,64 @@ describe("AppController MIP integration", () => {
     ]);
   });
 
+  it("sends device management through typed MIP intents", async () => {
+    await mount();
+    const socket = await typeCommand("select device Compressor on bass");
+    expect(JSON.parse(socket!.send.mock.calls[0][0]).payload).toEqual([
+      { domain: "structure", intent: { action: "select_device", target: { role: "bass" }, device_name: "Compressor" } },
+    ]);
+  });
+
+  it("uses the current Ableton session to resolve named tracks and selected-device parameters", async () => {
+    await mount();
+    const socket = await say("play");
+    await act(async () => socket!.receive({
+      type: "state",
+      state: {
+        tracks: [
+          {
+            index: 0,
+            name: "808 Drums",
+            mute: false,
+            solo: false,
+            arm: false,
+            volume: 0,
+            devices: ["Glue Compressor"],
+            clips: [],
+          },
+        ],
+        return_tracks: [],
+        master: { volume: 0 },
+        scenes: [],
+        selected_track: "808 Drums",
+        selected_device: "Glue Compressor",
+        tempo: 120,
+        time_signature: "4/4",
+        is_playing: false,
+        record_mode: false,
+        loop: false,
+      },
+    }));
+
+    await typeCommand("mute 808 Drumz and increase attack by 5 milliseconds");
+    expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload).toEqual([
+      { domain: "structure", intent: { action: "mute", target: { track_name: "808 Drums" } } },
+      {
+        domain: "parameters",
+        intent: {
+          action: "increase",
+          target: {
+            track_name: "808 Drums",
+            device_name: "Glue Compressor",
+            parameter_name: "attack",
+          },
+          amount: 5,
+          unit: "ms",
+        },
+      },
+    ]);
+  });
+
   it("passes series values and track targets through without narrowing the intent", async () => {
     await mount();
     const socket = await typeCommand("set pitch series to 60, 62 on drums");
@@ -182,7 +240,7 @@ describe("AppController MIP integration", () => {
     await mount();
     const socket = await say("create a MIDI track and play");
     expect(socket!.send).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Which track role?");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Which track role should I create?");
     await say("mute bass and move it below drums");
     expect(socket!.send).not.toHaveBeenCalled();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Unrecognized intent");

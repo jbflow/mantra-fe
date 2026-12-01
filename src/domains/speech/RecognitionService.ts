@@ -43,6 +43,12 @@ function contextScore(text: string): number {
       return 0.02 + vocabularyScore;
     }
   }
+  if (
+    /^(?:increase|decrease|raise|lower|reduce|set|turn up|turn down)\b/i.test(text) &&
+    /\b(?:by|to)\s+-?\d+(?:\.\d+)?\b/i.test(text)
+  ) {
+    return 0.02 + vocabularyScore;
+  }
   if (startsMusicalCommand(text) && matches >= 2 && musicalContextAnchor.test(text)) {
     return 0.02 + vocabularyScore;
   }
