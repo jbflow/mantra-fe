@@ -6,6 +6,7 @@ import type {
 } from '@/domains/speech/SpeechRecognitionEngine';
 import type { Intent } from 'musical-intent-protocol';
 import { normalizeSpeechTranscript, protocolActions, protocolDefinitions } from './musicalNormalization';
+import { SilenceDetector } from './SilenceDetector';
 
 type Transcriber = (
   audio: Float32Array,
@@ -30,10 +31,7 @@ type PromptTranscriber = Transcriber & {
 };
 
 const SAMPLE_RATE = 16000;
-const VOICE_RMS = 0.01;
 const TICK_MS = 1000;
-const SILENCE_COMMIT_MS = 1200;
-const MAX_SEGMENT_S = 20;
 
 const roles = new Set<string>(protocolDefinitions.Role.enum);
 
@@ -112,14 +110,19 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
   private tick: ReturnType<typeof setInterval> | null = null;
   private chunks: Float32Array[] = [];
   private hasVoice = false;
-  private lastVoiceAt = 0;
+  private readonly detector: SilenceDetector;
+  private silenceReached = false;
   private busy = false;
   private active = false;
   private stopRequested = false;
   private startRequest = 0;
   private disposed = false;
+  private finalizing = false;
+  private starting = false;
 
-  constructor(private readonly options: { model: WhisperModelId; getLastIntent?: () => Intent | undefined }) {}
+  constructor(private readonly options: { model: WhisperModelId; getLastIntent?: () => Intent | undefined; silenceMs?: number }) {
+    this.detector = new SilenceDetector(options.silenceMs);
+  }
 
   on = this.emitter.on;
   off = this.emitter.off;
@@ -152,12 +155,15 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
   async start() {
     if (this.disposed) throw new Error('Whisper recognition has been disposed');
     if (!this.transcriber) throw new Error('Whisper model is not ready');
-    if (this.active) return;
+    if (this.active || this.starting) return;
+    if (this.busy || this.finalizing) throw new Error('Whisper is still transcribing');
 
     this.chunks = [];
     this.hasVoice = false;
-    this.lastVoiceAt = 0;
+    this.detector.reset();
+    this.silenceReached = false;
     this.stopRequested = false;
+    this.starting = true;
     const requestId = ++this.startRequest;
 
     let stream: MediaStream | null = null;
@@ -176,14 +182,11 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
       processor.onaudioprocess = (event) => {
         if (!this.active) return;
         const samples = downsample(event.inputBuffer.getChannelData(0), audioContext.sampleRate);
-        let sum = 0;
-        for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i];
-        if (Math.sqrt(sum / samples.length) > VOICE_RMS) {
-          this.hasVoice = true;
-          this.lastVoiceAt = Date.now();
-        }
+        this.silenceReached = this.detector.process(samples, performance.now());
+        this.hasVoice = this.detector.hasVoice;
         this.chunks.push(samples);
         if (!this.hasVoice && this.chunks.length > 3) this.chunks.shift();
+        if (this.silenceReached && !this.busy) this.commit();
       };
       source.connect(processor);
       processor.connect(audioContext.destination);
@@ -194,28 +197,30 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
       this.active = true;
       this.emitter.emit('status', { state: 'listening' });
       this.tick = setInterval(() => {
-        const segmentSeconds = this.chunks.reduce((total, chunk) => total + chunk.length, 0) / SAMPLE_RATE;
-        const silent = Date.now() - this.lastVoiceAt > SILENCE_COMMIT_MS;
-        void this.transcribeWindow(silent || segmentSeconds > MAX_SEGMENT_S);
+        void this.transcribeWindow(false);
       }, TICK_MS);
     } catch (cause) {
       stream?.getTracks().forEach((track) => track.stop());
       if (context && context !== this.audioContext) void context.close();
-      this.teardownAudio();
       if (this.disposed || requestId !== this.startRequest) return;
+      this.teardownAudio();
       throw cause;
+    } finally {
+      if (requestId === this.startRequest) this.starting = false;
     }
   }
 
   stop() {
     this.startRequest++;
+    this.starting = false;
+    if (this.finalizing) return;
     this.teardownAudio();
     if (this.busy) {
       this.stopRequested = true;
       return;
     }
     if (this.hasVoice) {
-      void this.transcribeWindow(true);
+      this.commit();
     } else {
       this.emitter.emit('status', { state: 'ready' });
     }
@@ -225,6 +230,13 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
     this.disposed = true;
     this.startRequest++;
     this.teardownAudio();
+  }
+
+  private commit() {
+    if (this.finalizing || !this.hasVoice) return;
+    this.finalizing = true;
+    this.teardownAudio();
+    void this.transcribeWindow(true);
   }
 
   private teardownAudio() {
@@ -243,13 +255,16 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
   private async transcribeWindow(commit: boolean) {
     const transcriber = this.transcriber;
     if (!transcriber || this.busy || !this.hasVoice) return;
-    const audio = concat(this.chunks);
+    let audio = concat(this.chunks);
     if (audio.length < SAMPLE_RATE * 0.8) {
-      if (commit && !this.active) this.emitter.emit('status', { state: 'ready' });
-      return;
+      if (!commit) return;
+      const padded = new Float32Array(SAMPLE_RATE * 0.8);
+      padded.set(audio);
+      audio = padded;
     }
 
     this.busy = true;
+    let failed = false;
     this.emitter.emit('status', { state: 'transcribing' });
     try {
       const prompt = audio.length <= SAMPLE_RATE * 30
@@ -274,7 +289,8 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
       }
       text = text.trim();
       if (commit) {
-        if (text) this.emitter.emit('final', normalizeSpeechTranscript(text));
+        if (!text) throw new Error('Whisper did not recognize any speech');
+        this.emitter.emit('final', normalizeSpeechTranscript(text));
         this.chunks = [];
         this.hasVoice = false;
       } else {
@@ -282,6 +298,10 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
       }
     } catch (cause) {
       if (!this.disposed) {
+        failed = true;
+        this.teardownAudio();
+        this.hasVoice = false;
+        this.chunks = [];
         const error = cause instanceof Error ? cause : new Error('Transcription failed');
         this.emitter.emit('error', error);
         this.emitter.emit('status', { state: 'error' });
@@ -289,14 +309,20 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
     } finally {
       this.busy = false;
       if (this.disposed) return;
-      if (this.stopRequested) {
+      if (failed) {
+        this.finalizing = false;
         this.stopRequested = false;
-        if (this.hasVoice) void this.transcribeWindow(true);
+      } else if (commit) {
+        this.finalizing = false;
+        this.emitter.emit('status', { state: 'ready' });
+      } else if (this.stopRequested) {
+        this.stopRequested = false;
+        if (this.hasVoice) this.commit();
         else this.emitter.emit('status', { state: 'ready' });
+      } else if (this.active && this.silenceReached) {
+        this.commit();
       } else if (this.active) {
         this.emitter.emit('status', { state: 'listening' });
-      } else if (commit) {
-        this.emitter.emit('status', { state: 'ready' });
       }
     }
   }

@@ -149,7 +149,9 @@ describe('WhisperRecognitionService', () => {
     emitAudio(new Float32Array(16000).fill(0.1));
     await vi.advanceTimersByTimeAsync(1000);
     emitAudio(new Float32Array(16000));
-    await vi.advanceTimersByTimeAsync(2000);
+    await vi.advanceTimersByTimeAsync(1000);
+    emitAudio(new Float32Array(16000));
+    await vi.advanceTimersByTimeAsync(0);
 
     expect(partials).toContain('add a saw tooth oscillator to the synth');
     expect(finals).toEqual(['add a sawtooth oscillator to the synth']);
@@ -213,11 +215,160 @@ describe('WhisperRecognitionService', () => {
     expect(prefix).toContain('set chord progression');
     expect(partials).toEqual(['ordinary speech', '']);
     response = 'mismatch';
-    await vi.advanceTimersByTimeAsync(2000);
+    processor.onaudioprocess?.({
+      inputBuffer: { getChannelData: () => new Float32Array(4096) },
+    } as unknown as AudioProcessingEvent);
+    await vi.advanceTimersByTimeAsync(0);
     expect(finals).toEqual(['ordinary speech']);
     expect(transcribe).toHaveBeenLastCalledWith(expect.any(Float32Array), { chunk_length_s: 30 });
     expect(warning).toHaveBeenCalledOnce();
     warning.mockRestore();
+    service.dispose();
+  });
+
+  it('does not commit an old snapshot when speech resumes during a slow partial transcription', async () => {
+    vi.useFakeTimers();
+    const processor = {
+      onaudioprocess: null as ((event: AudioProcessingEvent) => void) | null,
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    };
+    const fakeNavigator = Object.create(navigator) as Navigator;
+    Object.defineProperty(fakeNavigator, 'mediaDevices', {
+      value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })) },
+    });
+    vi.stubGlobal('navigator', fakeNavigator);
+    vi.stubGlobal('AudioContext', class {
+      sampleRate = 16000;
+      destination = {};
+      createMediaStreamSource = () => ({ connect: vi.fn() });
+      createScriptProcessor = () => processor as unknown as ScriptProcessorNode;
+      close = vi.fn(async () => undefined);
+    });
+    let resolvePartial: ((value: { text: string }) => void) | undefined;
+    const transcribe = vi.fn()
+      .mockImplementationOnce(() => new Promise((resolve) => { resolvePartial = resolve; }))
+      .mockResolvedValue({ text: 'play the drums' });
+    pipelineMock.mockResolvedValue(transcribe);
+    const service = new WhisperRecognitionService({ model: 'Xenova/whisper-small.en' });
+    const final = vi.fn();
+    service.on('final', final);
+    await service.initialize();
+    await service.start();
+    const audio = (voice: boolean) => processor.onaudioprocess?.({
+      inputBuffer: { getChannelData: () => new Float32Array(16000).fill(voice ? 0.1 : 0) },
+    } as unknown as AudioProcessingEvent);
+    audio(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    audio(false);
+    audio(true);
+    resolvePartial?.({ text: 'play' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(final).not.toHaveBeenCalled();
+    expect(transcribe).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1000);
+    audio(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(final).toHaveBeenCalledExactlyOnceWith('play the drums');
+    expect(transcribe.mock.calls.at(-1)?.[0].length).toBe(64000);
+    service.stop();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(final).toHaveBeenCalledOnce();
+    service.dispose();
+  });
+
+  it('transcribes short speech once after the configured silence and can start the next command', async () => {
+    vi.useFakeTimers();
+    const processor = {
+      onaudioprocess: null as ((event: AudioProcessingEvent) => void) | null,
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    };
+    const fakeNavigator = Object.create(navigator) as Navigator;
+    Object.defineProperty(fakeNavigator, 'mediaDevices', {
+      value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })) },
+    });
+    vi.stubGlobal('navigator', fakeNavigator);
+    vi.stubGlobal('AudioContext', class {
+      sampleRate = 16000;
+      destination = {};
+      createMediaStreamSource = () => ({ connect: vi.fn() });
+      createScriptProcessor = () => processor as unknown as ScriptProcessorNode;
+      close = vi.fn(async () => undefined);
+    });
+    const transcribe = vi.fn().mockResolvedValueOnce({ text: 'play' }).mockResolvedValueOnce({ text: 'stop' });
+    pipelineMock.mockResolvedValue(transcribe);
+    const service = new WhisperRecognitionService({ model: 'Xenova/whisper-small.en', silenceMs: 500 });
+    const final = vi.fn();
+    service.on('final', final);
+    await service.initialize();
+    const audio = (voice: boolean) => processor.onaudioprocess?.({
+      inputBuffer: { getChannelData: () => new Float32Array(1600).fill(voice ? 0.1 : 0) },
+    } as unknown as AudioProcessingEvent);
+    await service.start();
+    audio(false);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(transcribe).not.toHaveBeenCalled();
+    audio(true);
+    await vi.advanceTimersByTimeAsync(499);
+    audio(false);
+    expect(final).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    audio(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(final).toHaveBeenCalledExactlyOnceWith('play');
+    expect(transcribe.mock.calls[0][0].length).toBe(12800);
+    await service.start();
+    audio(true);
+    await vi.advanceTimersByTimeAsync(500);
+    audio(false);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(final.mock.calls).toEqual([['play'], ['stop']]);
+    service.dispose();
+  });
+
+  it('finishes from the latest audio after an in-flight partial completes', async () => {
+    vi.useFakeTimers();
+    const processor = {
+      onaudioprocess: null as ((event: AudioProcessingEvent) => void) | null,
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    };
+    const fakeNavigator = Object.create(navigator) as Navigator;
+    Object.defineProperty(fakeNavigator, 'mediaDevices', {
+      value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })) },
+    });
+    vi.stubGlobal('navigator', fakeNavigator);
+    vi.stubGlobal('AudioContext', class {
+      sampleRate = 16000;
+      destination = {};
+      createMediaStreamSource = () => ({ connect: vi.fn() });
+      createScriptProcessor = () => processor as unknown as ScriptProcessorNode;
+      close = vi.fn(async () => undefined);
+    });
+    let resolvePartial: ((value: { text: string }) => void) | undefined;
+    const transcribe = vi.fn()
+      .mockImplementationOnce(() => new Promise((resolve) => { resolvePartial = resolve; }))
+      .mockResolvedValue({ text: 'mute bass' });
+    pipelineMock.mockResolvedValue(transcribe);
+    const service = new WhisperRecognitionService({ model: 'Xenova/whisper-small.en' });
+    const final = vi.fn();
+    service.on('final', final);
+    await service.initialize();
+    await service.start();
+    const audio = (voice: boolean) => processor.onaudioprocess?.({
+      inputBuffer: { getChannelData: () => new Float32Array(16000).fill(voice ? 0.1 : 0) },
+    } as unknown as AudioProcessingEvent);
+    audio(true);
+    await vi.advanceTimersByTimeAsync(1000);
+    audio(false);
+    expect(final).not.toHaveBeenCalled();
+    expect(transcribe).toHaveBeenCalledOnce();
+    resolvePartial?.({ text: 'mute' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(final).toHaveBeenCalledExactlyOnceWith('mute bass');
+    expect(transcribe).toHaveBeenCalledTimes(2);
+    expect(transcribe.mock.calls[1][0].length).toBe(32000);
     service.dispose();
   });
 

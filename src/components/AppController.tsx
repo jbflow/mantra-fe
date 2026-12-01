@@ -92,6 +92,8 @@ export default function AppController() {
   const wakeRef = useRef<WakeWordDetector | null>(null);
   const wakeEnabledRef = useRef(wakeEnabled);
   const recognitionRef = useRef<SpeechRecognitionEngine | null>(null);
+  const capturePendingRef = useRef(false);
+  const processingSpeechRef = useRef(false);
   const midiRouterRef = useRef<MidiRouter | null>(null);
   const learningMidiRef = useRef(false);
   const midiNoteRef = useRef(60);
@@ -371,18 +373,21 @@ export default function AppController() {
   processTranscriptRef.current = handleTranscript;
 
   const startSpeaking = () => {
+    if (capturePendingRef.current || processingSpeechRef.current) return;
     const recognition = recognitionRef.current;
     if (!recognition) {
       setError("Speech recognition is not available in this browser.");
       setVoiceStatus("error");
       return;
     }
-    if (recognitionEngine === "whisper" && recognitionStatus !== "ready") return;
+    if (recognitionStatus !== "ready") return;
+    capturePendingRef.current = true;
     wakeRef.current?.stop();
     setError(null);
     setVoiceStatus("recording");
     setIsRecording(true);
     void recognition.start().catch((cause: unknown) => {
+      capturePendingRef.current = false;
       const message = cause instanceof Error ? cause.message : "Could not start speech recognition";
       setError(message);
       setVoiceStatus("error");
@@ -394,12 +399,6 @@ export default function AppController() {
   const stopSpeaking = () => {
     recognitionRef.current?.stop();
     setIsRecording(false);
-    if (wakeEnabled) {
-      wakeRef.current?.start();
-      setVoiceStatus("wake");
-    } else {
-      setVoiceStatus("idle");
-    }
   };
 
   useEffect(() => {
@@ -419,9 +418,12 @@ export default function AppController() {
 
     const onPartial = (text: string) => setPartialTranscript(text);
     const onFinal = (text: string) => {
-      recognition.stop();
+      if (processingSpeechRef.current) return;
+      capturePendingRef.current = false;
+      processingSpeechRef.current = true;
       setIsRecording(false);
       void processTranscriptRef.current(text).finally(() => {
+        processingSpeechRef.current = false;
         if (wakeEnabledRef.current) {
           wakeRef.current?.start();
           setVoiceStatus("wake");
@@ -431,12 +433,23 @@ export default function AppController() {
       });
     };
     const onSpeechError = (cause: Error) => {
+      capturePendingRef.current = false;
       setError(cause.message);
       setVoiceStatus("error");
       setIsRecording(false);
     };
     const onRecognitionStatus = (status: { state: RecognitionState; progress?: number; device?: string }) => {
       setRecognitionStatus(status.state);
+      if (status.state === "ready" && capturePendingRef.current) {
+        capturePendingRef.current = false;
+        setIsRecording(false);
+        if (wakeEnabledRef.current) {
+          wakeRef.current?.start();
+          setVoiceStatus("wake");
+        } else {
+          setVoiceStatus("idle");
+        }
+      }
       if (status.progress !== undefined) setModelProgress(status.progress);
       if (status.device !== undefined) setRecognitionDevice(status.device);
     };
@@ -461,6 +474,7 @@ export default function AppController() {
       recognition.off("error", onSpeechError);
       recognition.off("status", onRecognitionStatus);
       cancelled = true;
+      capturePendingRef.current = false;
       recognition.dispose();
       if (recognitionRef.current === recognition) recognitionRef.current = null;
     };
@@ -479,8 +493,10 @@ export default function AppController() {
     wake.on("wake", onWake);
     wake.on("error", onWakeError);
     wakeRef.current = wake;
-    wake.start();
-    setVoiceStatus("wake");
+    if (!capturePendingRef.current && !processingSpeechRef.current) {
+      wake.start();
+      setVoiceStatus("wake");
+    }
 
     return () => {
       wake.off("wake", onWake);
@@ -630,9 +646,11 @@ export default function AppController() {
       ? "Browser speech recognition ready"
       : recognitionStatus === "listening"
         ? "Listening with browser speech recognition"
-        : recognitionStatus === "error"
-          ? "Browser speech recognition needs attention"
-          : "Preparing browser speech recognition";
+        : recognitionStatus === "transcribing"
+          ? "Finishing browser speech recognition"
+          : recognitionStatus === "error"
+            ? "Browser speech recognition needs attention"
+            : "Preparing browser speech recognition";
 
   return (
     <div className="app-shell">
@@ -736,7 +754,7 @@ export default function AppController() {
               aria-label={isRecording ? "Stop speaking" : "Press to speak"}
               aria-pressed={isRecording}
               onClick={isRecording ? stopSpeaking : startSpeaking}
-              disabled={!hydrated || (!isRecording && recognitionEngine === "whisper" && recognitionStatus !== "ready")}
+              disabled={!hydrated || (!isRecording && (recognitionStatus !== "ready" || voiceStatus === "processing"))}
             >
               <span className="speak-button-core" aria-hidden="true">{isRecording ? "■" : "●"}</span>
               <span>{isRecording ? "Stop capture" : "Press to speak"}</span>

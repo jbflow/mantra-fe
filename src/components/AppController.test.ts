@@ -3,7 +3,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AppController from "./AppController";
 
-const speech = vi.hoisted(() => ({ final: undefined as ((text: string) => void) | undefined }));
+const speech = vi.hoisted(() => ({
+  final: undefined as ((text: string) => void) | undefined,
+  start: vi.fn(async () => undefined),
+}));
 const tts = vi.hoisted(() => ({ speak: vi.fn() }));
 
 vi.mock("@/domains/speech/RecognitionService", () => ({
@@ -13,6 +16,7 @@ vi.mock("@/domains/speech/RecognitionService", () => ({
     }
     off() {}
     initialize() { return Promise.resolve(); }
+    start() { return speech.start(); }
     stop() {}
     dispose() {}
   },
@@ -87,6 +91,7 @@ describe("AppController MIP integration", () => {
     });
     MockWebSocket.instances = [];
     speech.final = undefined;
+    speech.start.mockClear();
     tts.speak.mockClear();
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -134,6 +139,7 @@ describe("AppController MIP integration", () => {
         { domain: "structure", intent: { action: "load_device", target: { role: "drums" }, device: "reverb", kind: "effect" } },
       ],
     });
+
     await act(async () => {
       socket!.receive({ type: "ack", ids: ["one", "two"], status: "accepted" });
       socket!.receive({ type: "result", id: "one", status: "ok", details: { track_name: "Bass" } });
@@ -144,6 +150,22 @@ describe("AppController MIP integration", () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Device not found");
     await act(async () => socket!.receive({ type: "error", code: "BAD_REQUEST", message: "Missing payload" }));
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("BAD_REQUEST: Missing payload");
+  });
+
+  it("does not start another capture while a completed command is being processed", async () => {
+    await mount();
+    const button = container.querySelector<HTMLButtonElement>(".speak-button")!;
+    await act(async () => button.click());
+    expect(speech.start).toHaveBeenCalledOnce();
+    await act(async () => speech.final?.("play"));
+    expect(button.disabled).toBe(true);
+    await act(async () => button.click());
+    expect(speech.start).toHaveBeenCalledOnce();
+    const socket = MockWebSocket.instances.at(-1)!;
+    await act(async () => socket.open());
+    expect(button.disabled).toBe(false);
+    await act(async () => button.click());
+    expect(speech.start).toHaveBeenCalledTimes(2);
   });
 
   it("passes parameters and resolved pronouns through without rewriting them", async () => {

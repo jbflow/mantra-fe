@@ -20,6 +20,19 @@ Musical terms and contextual correction rules can be extended in
 [musicalVocabulary.ts](src/domains/speech/musicalVocabulary.ts); they do not imply engine support
 for every command.
 
+After capture is started by the button, MIDI, or a wake word, microphone audio is monitored
+for activity. A command ends after 1 second of quiet, allowing shorter pauses within a sentence.
+The `silenceMs` constructor option on either recognition service changes that threshold.
+Detection is based on microphone signal level, not the browser's speech-end event; loud
+background music or noise can keep capture open, and very quiet speech may be missed. Use a
+headset or reduce microphone pickup when necessary.
+
+Web Speech is stopped at the silence threshold and submits only after the browser provides
+its final results and ends the session. Whisper waits for any in-flight partial transcription,
+then transcribes the completed audio. Thus submission also includes recognizer processing time.
+Wake-word mode returns to wake listening after command processing; otherwise start the next
+capture with the button or MIDI. No button press is needed to finish a command.
+
 ## MVP checklist (proposed)
 
 - [ ] Start/stop listening UI works consistently

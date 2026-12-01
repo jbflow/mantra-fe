@@ -2,11 +2,10 @@ import { TinyEmitter } from '@/domains/shared/TinyEmitter';
 import type { RecognitionEvents, SpeechRecognitionEngine } from '@/domains/speech/SpeechRecognitionEngine';
 import { parseTextToIntents } from 'mantra-engine';
 import { musicalContextAnchor, musicalVocabulary, normalizeSpeechTranscript, protocolActions, protocolDefinitions, startsMusicalCommand } from './musicalNormalization';
+import { SilenceDetector } from './SilenceDetector';
 
 type SpeechRecCtor = new () => SpeechRecognition;
 
-const SILENCE_COMMIT_MS = 300;
-const SPEECH_END_COMMIT_MS = 100;
 const MAX_UNEXPECTED_ENDS = 5;
 
 const definitions = protocolDefinitions;
@@ -109,20 +108,27 @@ export class RecognitionService implements SpeechRecognitionEngine {
   private nativeActive = false;
   private stopping = false;
   private disposed = false;
-  private speechActive = false;
-  private speechEnded = false;
-  private silenceTimer: ReturnType<typeof setTimeout> | null = null;
   private restartTimer: ReturnType<typeof setTimeout> | null = null;
   private emptyRestarts = 0;
   private unexpectedEnds = 0;
   private noSpeech = false;
   private carried = '';
   private sessionText = '';
+  private finalText = '';
+  private incomplete = false;
+  private sessionHasInterim = false;
+  private stream: MediaStream | null = null;
+  private audioContext: AudioContext | null = null;
+  private processor: ScriptProcessorNode | null = null;
+  private startRequest = 0;
+  private starting = false;
+  private readonly detector: SilenceDetector;
 
-  constructor(opts: { lang?: string; continuous?: boolean } = {}) {
+  constructor(opts: { lang?: string; continuous?: boolean; silenceMs?: number } = {}) {
     const RecCtor = getSpeechRecCtor();
     if (!RecCtor) throw new Error('Web Speech API not supported in this browser');
 
+    this.detector = new SilenceDetector(opts.silenceMs);
     this.rec = new RecCtor();
     this.rec.lang = opts.lang ?? 'en-US';
     this.rec.continuous = opts.continuous ?? true;
@@ -132,6 +138,8 @@ export class RecognitionService implements SpeechRecognitionEngine {
     this.rec.onresult = (e: SpeechRecognitionEvent) => {
       if (!this.listening && !this.stopping) return;
       const parts: string[] = [];
+      const finalParts: string[] = [];
+      let hasInterim = false;
       for (let i = 0; i < e.results.length; i++) {
         const result = e.results[i];
         if (!result.length) continue;
@@ -139,62 +147,49 @@ export class RecognitionService implements SpeechRecognitionEngine {
           ? normalizeSpeechTranscript(selectTranscript(result))
           : result[0].transcript.trim();
         if (text) parts.push(text);
+        if (text && result.isFinal) finalParts.push(text);
+        if (text && !result.isFinal) hasInterim = true;
       }
       this.sessionText = parts.join(' ');
+      this.finalText = finalParts.join(' ');
+      this.sessionHasInterim = hasInterim;
       this.emptyRestarts = 0;
       this.unexpectedEnds = 0;
       this.emitter.emit('partial', this.transcript());
-      if (this.listening && !this.speechActive && !this.speechEnded && this.sessionText) {
-        this.scheduleCommit(SILENCE_COMMIT_MS);
-      }
-    };
-
-    this.rec.onspeechstart = () => {
-      if (!this.listening) return;
-      this.speechActive = true;
-      this.speechEnded = false;
-      this.emptyRestarts = 0;
-      this.unexpectedEnds = 0;
-      this.clearSilenceTimer();
-    };
-
-    this.rec.onspeechend = () => {
-      if (!this.listening) return;
-      this.speechActive = false;
-      this.speechEnded = true;
-      this.scheduleCommit(SPEECH_END_COMMIT_MS);
     };
 
     this.rec.onerror = (err) => {
-      if (!this.listening) return;
+      if (!this.listening && !this.stopping) return;
       if (err.error === 'no-speech') {
         this.noSpeech = true;
-        if (this.transcript() && !this.silenceTimer) this.scheduleCommit(SPEECH_END_COMMIT_MS);
         return;
       }
       this.listening = false;
+      this.stopping = false;
       this.clearTimers();
-      this.finish();
+      this.teardownAudio();
       this.emitter.emit('error', new Error(err.error || 'speech-error'));
       this.emitter.emit('status', { state: 'error' });
     };
 
     this.rec.onend = () => {
       this.nativeActive = false;
-      this.speechActive = false;
       if (this.stopping) {
         this.stopping = false;
         this.finish();
       } else if (this.listening) {
-        this.carried = this.transcript();
+        this.carried = [this.carried, this.finalText].filter(Boolean).join(' ');
+        this.incomplete ||= this.sessionHasInterim;
         this.sessionText = '';
+        this.finalText = '';
+        this.sessionHasInterim = false;
         this.emptyRestarts++;
         this.unexpectedEnds = this.noSpeech ? 0 : this.unexpectedEnds + 1;
         if (this.unexpectedEnds > MAX_UNEXPECTED_ENDS) {
           this.fail(new Error('Speech recognition repeatedly disconnected'));
           return;
         }
-        const delay = Math.min(250 * 2 ** (this.emptyRestarts - 1), 2000);
+        const delay = this.noSpeech ? 250 : Math.min(250 * 2 ** (this.emptyRestarts - 1), 2000);
         this.restartTimer = setTimeout(() => {
           this.restartTimer = null;
           if (!this.listening) return;
@@ -219,27 +214,69 @@ export class RecognitionService implements SpeechRecognitionEngine {
 
   async start() {
     if (this.disposed) throw new Error('Speech recognition has been disposed');
-    if (this.listening) return;
+    if (this.listening || this.starting) return;
     if (this.nativeActive || this.stopping) throw new Error('Speech recognition is still stopping');
     this.carried = '';
     this.sessionText = '';
+    this.finalText = '';
+    this.incomplete = false;
+    this.sessionHasInterim = false;
     this.emptyRestarts = 0;
     this.unexpectedEnds = 0;
     this.noSpeech = false;
-    this.speechActive = false;
-    this.speechEnded = false;
-    this.rec.start();
-    this.nativeActive = true;
-    this.listening = true;
-    this.emitter.emit('status', { state: 'listening' });
+    this.detector.reset();
+    this.starting = true;
+    const request = ++this.startRequest;
+    let stream: MediaStream | null = null;
+    let context: AudioContext | null = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+      if (this.disposed || request !== this.startRequest) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      context = new AudioContext();
+      const source = context.createMediaStreamSource(stream);
+      const processor = context.createScriptProcessor(4096, 1, 1);
+      processor.onaudioprocess = (event) => {
+        if (this.listening && this.detector.process(event.inputBuffer.getChannelData(0), performance.now())) this.stop();
+      };
+      source.connect(processor);
+      processor.connect(context.destination);
+      this.stream = stream;
+      this.audioContext = context;
+      this.processor = processor;
+      await context.resume();
+      if (this.disposed || request !== this.startRequest) return;
+      this.rec.start();
+      this.nativeActive = true;
+      this.listening = true;
+      this.emitter.emit('status', { state: 'listening' });
+    } catch (cause) {
+      if (stream !== this.stream) stream?.getTracks().forEach((track) => track.stop());
+      if (context && context !== this.audioContext) void context.close();
+      if (this.disposed || request !== this.startRequest) return;
+      this.teardownAudio();
+      throw cause;
+    } finally {
+      if (request === this.startRequest) this.starting = false;
+    }
   }
 
   stop() {
-    if (!this.listening) return;
+    const wasStarting = this.starting;
+    this.startRequest++;
+    this.starting = false;
+    this.teardownAudio();
+    if (!this.listening) {
+      if (wasStarting) this.emitter.emit('status', { state: 'ready' });
+      return;
+    }
     this.listening = false;
     this.clearTimers();
     if (this.nativeActive) {
       this.stopping = true;
+      this.emitter.emit('status', { state: 'transcribing' });
       this.rec.stop();
     } else {
       this.finish();
@@ -248,9 +285,12 @@ export class RecognitionService implements SpeechRecognitionEngine {
 
   dispose() {
     this.disposed = true;
+    this.startRequest++;
+    this.starting = false;
     this.listening = false;
     this.stopping = false;
     this.clearTimers();
+    this.teardownAudio();
     this.rec.onresult = null;
     this.rec.onerror = null;
     this.rec.onend = null;
@@ -264,37 +304,41 @@ export class RecognitionService implements SpeechRecognitionEngine {
     return [this.carried, this.sessionText].filter(Boolean).join(' ');
   }
 
-  private scheduleCommit(delay: number) {
-    this.clearSilenceTimer();
-    this.silenceTimer = setTimeout(() => {
-      this.silenceTimer = null;
-      if (!this.speechActive && this.transcript()) this.stop();
-    }, delay);
-  }
-
-  private clearSilenceTimer() {
-    if (this.silenceTimer !== null) clearTimeout(this.silenceTimer);
-    this.silenceTimer = null;
-  }
-
   private clearTimers() {
-    this.clearSilenceTimer();
     if (this.restartTimer !== null) clearTimeout(this.restartTimer);
     this.restartTimer = null;
   }
 
   private finish() {
-    const text = this.transcript();
+    const text = [this.carried, this.finalText].filter(Boolean).join(' ');
+    const incomplete = this.incomplete || this.sessionHasInterim;
     this.carried = '';
     this.sessionText = '';
-    this.emitter.emit('status', { state: 'ready' });
+    this.finalText = '';
+    if (incomplete || (!text && this.detector.hasVoice)) {
+      this.emitter.emit('error', new Error('Speech recognition ended without a final transcript'));
+      this.emitter.emit('status', { state: 'error' });
+      return;
+    }
     if (text) this.emitter.emit('final', text);
+    this.emitter.emit('status', { state: 'ready' });
   }
 
   private fail(error: Error) {
     this.listening = false;
     this.clearTimers();
+    this.teardownAudio();
     this.emitter.emit('error', error);
     this.emitter.emit('status', { state: 'error' });
+  }
+
+  private teardownAudio() {
+    this.processor?.disconnect();
+    this.processor = null;
+    this.stream?.getTracks().forEach((track) => track.stop());
+    this.stream = null;
+    const context = this.audioContext;
+    this.audioContext = null;
+    if (context) void context.close();
   }
 }
