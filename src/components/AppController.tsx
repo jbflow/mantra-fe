@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { parseTextToIntents } from "mantra-engine";
-import type { Intent } from "musical-intent-protocol";
+import type { Intent, TargetRef } from "musical-intent-protocol";
 import { MidiRouter } from "@/domains/midi/MidiRouter";
 import { DawSocket, type DawMessage, type DawSessionState } from "@/domains/websocket";
 import { RecognitionService } from "@/domains/speech/RecognitionService";
@@ -55,6 +55,139 @@ const makeActivity = (label: string, kind: ActivityItem["kind"]): ActivityItem =
   kind
 });
 
+type TargetBinding = { session: string; track: string; device?: string };
+type PendingCreation = { intent: Intent; session: string; existingIds: Set<string>; name?: string };
+
+const isSessionState = (value: unknown): value is DawSessionState => {
+  if (!value || typeof value !== "object") return false;
+  const state = value as Record<string, unknown>;
+  if (!(typeof state.session_id === "string" && Array.isArray(state.entities) &&
+    state.entities.every((entity: unknown) => {
+      if (!entity || typeof entity !== "object") return false;
+      const item = entity as Record<string, unknown>;
+      return typeof item.id === "string" && typeof item.type === "string" &&
+        typeof item.name === "string" && typeof item.parent_id === "string" && typeof item.index === "number";
+    }) &&
+    Array.isArray(state.visible_track_ids) &&
+    state.visible_track_ids.every((id: unknown) => typeof id === "string") &&
+    Array.isArray(state.tracks) && state.tracks.every((track: unknown) => {
+      if (!track || typeof track !== "object") return false;
+      const item = track as Record<string, unknown>;
+      return typeof item.name === "string" && typeof item.index === "number" &&
+        typeof item.mute === "boolean" && typeof item.solo === "boolean" && typeof item.arm === "boolean" &&
+        (typeof item.volume === "number" || typeof item.volume === "string") &&
+        Array.isArray(item.devices) && item.devices.every((device: unknown) => typeof device === "string") &&
+        Array.isArray(item.clips) && item.clips.every((clip: unknown) => clip === null || typeof clip === "string");
+    }) &&
+    Array.isArray(state.scenes) && state.scenes.every((scene: unknown) => {
+      if (!scene || typeof scene !== "object") return false;
+      const item = scene as Record<string, unknown>;
+      return typeof item.index === "number" && typeof item.name === "string";
+    }) && Array.isArray(state.return_tracks) &&
+    !!state.master && typeof state.master === "object" &&
+    typeof state.tempo === "number" && typeof state.time_signature === "string" &&
+    typeof state.is_playing === "boolean" && typeof state.record_mode === "boolean" &&
+    typeof state.loop === "boolean" &&
+    (state.selected_track === null || typeof state.selected_track === "string") &&
+    (state.selected_device === null || typeof state.selected_device === "string"))) return false;
+  const entities = state.entities as DawSessionState["entities"];
+  const byId = new Map(entities.map((entity) => [entity.id, entity]));
+  if (!(state.visible_track_ids as string[]).every((id) =>
+    byId.get(id)?.type === "track")) return false;
+  const selected = (id: unknown, name: unknown, type: string) => {
+    if (id === null && name === null) return true;
+    if (typeof id !== "string" || typeof name !== "string") return false;
+    const entity = byId.get(id);
+    return entity?.type === type && entity.name === name;
+  };
+  if (!selected(state.selected_track_id, state.selected_track, "track") ||
+    !selected(state.selected_device_id, state.selected_device, "device")) return false;
+  if (state.selected_device_id === null) return true;
+  let parent = typeof state.selected_device_id === "string" ? byId.get(state.selected_device_id)?.parent_id : undefined;
+  const visited = new Set<string>();
+  while (parent && parent !== state.selected_track_id && parent !== state.session_id) {
+    if (visited.has(parent)) return false;
+    visited.add(parent);
+    parent = byId.get(parent)?.parent_id;
+  }
+  return parent === state.selected_track_id && typeof parent === "string";
+};
+
+const intentTarget = (intent: Intent): TargetRef | undefined =>
+  "target" in intent.intent ? intent.intent.target : undefined;
+
+const validBinding = (binding: TargetBinding, state: DawSessionState): boolean => {
+  if (state.session_id !== binding.session || !state.entities) return false;
+  const track = state.entities.find((entity) => entity.type === "track" && entity.id === binding.track);
+  if (!track || state.entities.filter((entity) => entity.type === "track" &&
+    entity.name.trim().toLowerCase() === track.name.trim().toLowerCase()).length !== 1) return false;
+  if (track.kind !== "return" && track.kind !== "master" && !state.visible_track_ids.includes(track.id)) return false;
+  if (!binding.device) return true;
+  const device = state.entities.find((entity) => entity.type === "device" && entity.id === binding.device);
+  if (!device) return false;
+  let parent = device.parent_id;
+  const visited = new Set<string>();
+  while (parent !== track.id && parent !== state.session_id) {
+    if (visited.has(parent)) return false;
+    visited.add(parent);
+    const ancestor = state.entities.find((entity) => entity.id === parent);
+    if (!ancestor) return false;
+    parent = ancestor.parent_id;
+  }
+  return parent === track.id && state.entities.filter((entity) => entity.type === "device" &&
+    entity.parent_id === device.parent_id && entity.name === device.name).length === 1;
+};
+
+const bindTarget = (intent: Intent, state: DawSessionState): TargetBinding | null => {
+  const target = intentTarget(intent);
+  if (!target || !state.session_id || !state.entities) return null;
+  const tracks = state.entities.filter((entity) => entity.type === "track");
+  const visible = state.visible_track_ids.flatMap((id) => {
+    const track = tracks.find((entity) => entity.id === id);
+    return track ? [track] : [];
+  });
+  const pool = [...visible, ...tracks.filter((entity) => entity.kind === "return")];
+  const master = tracks.find((entity) => entity.kind === "master");
+  const findMatches = (query: string, candidates: typeof tracks, partial = false) => {
+    const raw = query.trim().toLowerCase();
+    const variants = [raw, raw.replace(/_/g, " ")];
+    return candidates.filter((entity) => variants.some((value) => partial
+      ? entity.name.trim().toLowerCase().includes(value)
+      : entity.name.trim().toLowerCase() === value));
+  };
+  const name = target.track_name;
+  const exact = name ? findMatches(name, [...pool, ...(master ? [master] : [])]) : [];
+  if (exact.length > 1) return null;
+  let track: (typeof tracks)[number] | undefined = exact[0];
+  if (!track && name && /^\d+$/.test(name.trim())) track = pool[Number(name) - 1];
+  if (!track && name && !/^\d+$/.test(name.trim())) {
+    const partial = findMatches(name, pool, true);
+    if (partial.length > 1) return null;
+    track = partial[0];
+  }
+  if (!track) {
+    const role = target.role ?? target.role_category ?? target.role_detail;
+    if (role === "master") track = master;
+    else if (role) {
+      const exactRole = findMatches(role, pool);
+      if (exactRole.length > 1) return null;
+      const partialRole = exactRole.length ? exactRole : findMatches(role, pool, true);
+      if (partialRole.length > 1) return null;
+      track = partialRole[0];
+    }
+  }
+  if (!track) return null;
+  const deviceName = "device_name" in target && typeof target.device_name === "string"
+    ? target.device_name
+    : intent.domain === "structure" && "device_name" in intent.intent ? intent.intent.device_name : undefined;
+  const devices = deviceName
+    ? state.entities.filter((entity) => entity.type === "device" && entity.name === deviceName && entity.parent_id === track.id)
+    : [];
+  if (deviceName && devices.length !== 1) return null;
+  const binding = { session: state.session_id, track: track.id, device: devices[0]?.id };
+  return validBinding(binding, state) ? binding : null;
+};
+
 export default function AppController() {
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(null);
@@ -88,6 +221,12 @@ export default function AppController() {
 
   const dawSocketRef = useRef<DawSocket | null>(null);
   const lastIntentRef = useRef<Intent | undefined>(undefined);
+  const targetBindingRef = useRef<TargetBinding | null>(null);
+  const pendingCreationRef = useRef<PendingCreation | null>(null);
+  const invalidTargetRef = useRef(false);
+  const invalidDeviceRef = useRef(false);
+  const snapshotFailedRef = useRef(false);
+  const sessionStateRef = useRef<DawSessionState | null>(null);
   const connectPromiseRef = useRef<Promise<boolean> | null>(null);
   const wakeRef = useRef<WakeWordDetector | null>(null);
   const wakeEnabledRef = useRef(wakeEnabled);
@@ -108,6 +247,21 @@ export default function AppController() {
 
   const addActivity = (label: string, kind: ActivityItem["kind"]) => {
     setActivity((items) => [makeActivity(label, kind), ...items].slice(0, 8));
+  };
+
+  const invalidateSession = () => {
+    sessionStateRef.current = null;
+    snapshotFailedRef.current = false;
+    if (targetBindingRef.current || (lastIntentRef.current && intentTarget(lastIntentRef.current))) {
+      invalidTargetRef.current = true;
+    }
+    if (targetBindingRef.current?.device) invalidDeviceRef.current = true;
+    lastIntentRef.current = undefined;
+    targetBindingRef.current = null;
+    pendingCreationRef.current = null;
+    pendingBatchRef.current = [];
+    intentByIdRef.current.clear();
+    setSessionState(null);
   };
 
   useEffect(() => {
@@ -175,7 +329,7 @@ export default function AppController() {
   }, []);
 
   useEffect(() => {
-    lastIntentRef.current = undefined;
+    invalidateSession();
     let endpoint: URL;
     try {
       endpoint = new URL(engineUrl);
@@ -193,16 +347,19 @@ export default function AppController() {
     const baseUrl = `${endpoint.protocol}//${endpoint.hostname}`;
     const socket = new DawSocket(baseUrl, port, port === 39031 ? 39038 : port);
     const onConnected = () => {
-      setConnectionStatus("connected");
+      setConnectionStatus("connecting");
       setError(null);
       addActivity("Ableton connection opened", "received");
     };
     const onDisconnected = ({ code }: { code: number }) => {
+      invalidateSession();
       setConnectionStatus("connecting");
       addActivity(`Ableton connection closed (${code}); reconnecting`, "received");
     };
     const onSocketError = (cause: Error) => {
-      setConnectionStatus(socket.isOpen() ? "connected" : "error");
+      invalidateSession();
+      snapshotFailedRef.current = true;
+      setConnectionStatus("error");
       setError(cause.message);
       addActivity(cause.message, "error");
     };
@@ -215,6 +372,17 @@ export default function AppController() {
         });
         pendingBatchRef.current = [];
       } else if (message.type === "result") {
+        const intent = intentByIdRef.current.get(message.id);
+        const pending = pendingCreationRef.current;
+        if (pending && intent === pending.intent) {
+          const details = message.details;
+          if (message.status === "ok" && details && typeof details === "object" &&
+            "track_name" in details && typeof details.track_name === "string") {
+            pending.name = details.track_name;
+          } else {
+            pendingCreationRef.current = null;
+          }
+        }
         const details = message.details === undefined
           ? ""
           : `: ${typeof message.details === "string" ? message.details : JSON.stringify(message.details)}`;
@@ -222,7 +390,6 @@ export default function AppController() {
         if (message.status === "error") setError(label);
         addActivity(label, message.status === "ok" ? "received" : "error");
         if (speakResponsesRef.current) {
-          const intent = intentByIdRef.current.get(message.id);
           ttsRef.current?.speak(describeResult(intent, message.status, message.details));
         }
         intentByIdRef.current.delete(message.id);
@@ -231,7 +398,54 @@ export default function AppController() {
         setError(label);
         addActivity(label, "error");
       } else if (message.type === "state") {
-        setSessionState(message.state);
+        const binding = targetBindingRef.current;
+        const state = isSessionState(message.state) ? message.state : null;
+        if (!state) {
+          if (binding || (lastIntentRef.current && intentTarget(lastIntentRef.current))) {
+            invalidTargetRef.current = true;
+          }
+          lastIntentRef.current = undefined;
+          if (binding?.device) invalidDeviceRef.current = true;
+          targetBindingRef.current = null;
+          pendingCreationRef.current = null;
+        } else if (binding && !validBinding(binding, state)) {
+          const track = { session: binding.session, track: binding.track };
+          if (binding.device && validBinding(track, state)) {
+            invalidDeviceRef.current = true;
+            targetBindingRef.current = track;
+          } else {
+            invalidTargetRef.current = true;
+            if (binding.device) invalidDeviceRef.current = true;
+            lastIntentRef.current = undefined;
+            targetBindingRef.current = null;
+          }
+        }
+        const pending = pendingCreationRef.current;
+        if (state && pending?.name) {
+          const created = state.session_id === pending.session
+            ? state.entities?.filter((entity) => entity.type === "track" && entity.name === pending.name &&
+              !pending.existingIds.has(entity.id))
+            : [];
+          if (created?.length === 1) {
+            const candidate = { session: pending.session, track: created[0].id };
+            if (validBinding(candidate, state)) {
+              targetBindingRef.current = candidate;
+              invalidTargetRef.current = false;
+              lastIntentRef.current = pending.intent;
+            }
+          }
+          pendingCreationRef.current = null;
+        }
+        snapshotFailedRef.current = !state;
+        if (!state) {
+          setConnectionStatus("error");
+          setError("Unable to synchronize Ableton session state.");
+        } else {
+          setConnectionStatus("connected");
+          setError((current) => current === "Unable to synchronize Ableton session state." ? null : current);
+        }
+        sessionStateRef.current = state;
+        setSessionState(state);
       }
     };
 
@@ -256,7 +470,7 @@ export default function AppController() {
     const socket = dawSocketRef.current;
     if (!socket) return false;
     if (socket.isOpen()) {
-      setConnectionStatus("connected");
+      setConnectionStatus(sessionStateRef.current ? "connected" : "connecting");
       return true;
     }
     if (connectPromiseRef.current) return connectPromiseRef.current;
@@ -266,7 +480,7 @@ export default function AppController() {
     const pending = socket.connect()
       .then(() => {
         if (dawSocketRef.current !== socket) return false;
-        setConnectionStatus("connected");
+        setConnectionStatus(sessionStateRef.current ? "connected" : "connecting");
         setError(null);
         return true;
       })
@@ -287,13 +501,30 @@ export default function AppController() {
 
   const runTextAction = (socket: DawSocket, text: string) => {
     if (!text.trim()) return false;
+    if (!socket.isOpen() || !sessionStateRef.current) {
+      const message = snapshotFailedRef.current
+        ? "Unable to synchronize Ableton session state."
+        : "Waiting for a fresh Ableton session snapshot. Please retry the command.";
+      setError(message);
+      addActivity(message, "error");
+      return false;
+    }
     try {
+      const binding = targetBindingRef.current;
+      const boundTrack = binding && sessionStateRef.current.entities?.find((entity) => entity.id === binding.track);
+      const boundDevice = binding?.device && sessionStateRef.current.entities?.find((entity) => entity.id === binding.device);
+      const previousIntent: Intent | undefined = invalidTargetRef.current ? undefined : boundTrack
+        ? { domain: "structure", intent: { action: "mute", target: { track_name: boundTrack.name } } }
+        : lastIntentRef.current;
       const result = parseTextToIntents(text, {
-        tracks: sessionState?.tracks,
-        scenes: sessionState?.scenes,
-        selectedTrack: sessionState?.selected_track,
-        selectedDevice: sessionState?.selected_device,
-        previousIntent: lastIntentRef.current
+        tracks: invalidTargetRef.current || invalidDeviceRef.current
+          ? sessionStateRef.current.tracks.map((track) => ({ ...track, devices: [] }))
+          : sessionStateRef.current.tracks,
+        scenes: sessionStateRef.current?.scenes,
+        selectedTrack: invalidTargetRef.current ? null : boundDevice && boundTrack ? boundTrack.name : sessionStateRef.current.selected_track,
+        selectedDevice: invalidTargetRef.current || invalidDeviceRef.current
+          ? null : boundDevice ? boundDevice.name : sessionStateRef.current.selected_device,
+        previousIntent
       });
       if (result.clarifications?.length) {
         const message = result.clarifications.join(" ");
@@ -317,7 +548,25 @@ export default function AppController() {
         return false;
       }
       socket.send({ type: "intent", payload: result.intents, source: "ui" });
+      pendingCreationRef.current = null;
       lastIntentRef.current = result.intents[result.intents.length - 1];
+      if (lastIntentRef.current.domain === "structure" &&
+        ["create_track", "duplicate_track", "remove_track"].includes(lastIntentRef.current.intent.action)) {
+        if (lastIntentRef.current.intent.action === "create_track" && sessionStateRef.current.session_id) {
+          pendingCreationRef.current = {
+            intent: lastIntentRef.current,
+            session: sessionStateRef.current.session_id,
+            existingIds: new Set(sessionStateRef.current.entities?.map((entity) => entity.id))
+          };
+        }
+        targetBindingRef.current = null;
+        lastIntentRef.current = undefined;
+        invalidTargetRef.current = true;
+      } else if (intentTarget(lastIntentRef.current)) {
+        targetBindingRef.current = bindTarget(lastIntentRef.current, sessionStateRef.current);
+        invalidTargetRef.current = !targetBindingRef.current;
+        if (targetBindingRef.current?.device) invalidDeviceRef.current = false;
+      }
       pendingBatchRef.current = result.intents;
       addActivity(`Sent ${result.intents.length} MIP intent${result.intents.length === 1 ? "" : "s"}`, "sent");
       return true;
@@ -617,6 +866,7 @@ export default function AppController() {
     const socket = dawSocketRef.current;
     if (socket?.isOpen()) {
       socket.disconnect();
+      invalidateSession();
       connectPromiseRef.current = null;
       setConnectionStatus("disconnected");
     }

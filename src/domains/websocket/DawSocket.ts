@@ -99,6 +99,7 @@ export class DawSocket {
     this.ws = ws;
 
     ws.onopen = () => {
+      if (this.ws !== ws) return;
       this.emitter.emit("connected", undefined);
       this.pendingConnection?.resolve();
       this.pendingConnection = undefined;
@@ -106,6 +107,7 @@ export class DawSocket {
     };
 
     ws.onmessage = (e) => {
+      if (this.ws !== ws) return;
       try {
         const msg = JSON.parse(String(e.data)) as DawMessage;
         this.emitter.emit("message", msg);
@@ -115,6 +117,7 @@ export class DawSocket {
     };
 
     ws.onerror = () => {
+      if (this.ws !== ws) return;
       this.emitter.emit("error", new Error("WebSocket error"));
     };
 
