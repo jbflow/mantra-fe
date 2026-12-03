@@ -75,7 +75,7 @@ const isSessionState = (value: unknown): value is DawSessionState => {
       const item = track as Record<string, unknown>;
       return typeof item.name === "string" && typeof item.index === "number" &&
         typeof item.mute === "boolean" && typeof item.solo === "boolean" && typeof item.arm === "boolean" &&
-        (typeof item.volume === "number" || typeof item.volume === "string") &&
+        (item.volume === null || typeof item.volume === "number" || typeof item.volume === "string") &&
         Array.isArray(item.devices) && item.devices.every((device: unknown) => typeof device === "string") &&
         Array.isArray(item.clips) && item.clips.every((clip: unknown) => clip === null || typeof clip === "string");
     }) &&

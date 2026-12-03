@@ -396,6 +396,22 @@ describe("AppController MIP integration", () => {
     expect(container.textContent).toContain("playing");
   });
 
+  it("accepts a session with unavailable display values", async () => {
+    await mount();
+    const socket = await say("play");
+    await act(async () => socket!.receive({
+      type: "state",
+      state: {
+        ...emptyState,
+        tracks: [{ index: 0, name: "Bass", mute: false, solo: false, arm: false, volume: null, devices: [], clips: [] }],
+        master: { volume: null },
+      },
+    }));
+    expect(container.querySelector(".topbar-status")?.textContent).toContain("connected");
+    expect(container.textContent).toContain("1 track");
+    expect(container.querySelector('[role="alert"]')?.textContent ?? "").not.toContain("Unable to synchronize");
+  });
+
   it("preserves the previous target across unrelated changes and target renames", async () => {
     await mount();
     const socket = await say("play");

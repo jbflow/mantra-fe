@@ -11,7 +11,7 @@ export type DawTrackState = {
   mute: boolean;
   solo: boolean;
   arm: boolean;
-  volume: number | string;
+  volume: number | string | null;
   devices: string[];
   clips: Array<string | null>;
 };
@@ -36,7 +36,7 @@ export type DawEntity = {
   is_loadable?: boolean;
   is_device?: boolean;
   value?: number | string;
-  display_value?: number | string;
+  display_value?: number | string | null;
   is_quantized?: boolean;
 };
 
@@ -47,7 +47,7 @@ export type DawSessionState = {
   visible_track_ids: string[];
   tracks: DawTrackState[];
   return_tracks: Array<{ index: number; name: string }>;
-  master: { volume: number | string };
+  master: { volume: number | string | null };
   scenes: Array<{ index: number; name: string }>;
   selected_track: string | null;
   selected_device: string | null;

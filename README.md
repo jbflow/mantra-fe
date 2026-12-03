@@ -59,6 +59,14 @@ npm run dev
 
 Open http://localhost:3000
 
+To connect to Ableton Live, install the Mantra remote script in Live's User Library and select
+it as a control surface in Live's MIDI preferences. The script listens on the first available
+port from 39031 to 39038; the default UI endpoint is `ws://localhost:39031`. A connection
+refused error means no server is listening at the attempted endpoint. Check that Live is running
+and the script is enabled, and check Live's Log.txt for remote-script errors. Restart Live or
+reload the control surface after updating the installed script.
+
+
 ## Scripts
 
 - `npm run dev` – start dev server (Turbopack)
