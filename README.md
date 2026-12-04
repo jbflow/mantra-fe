@@ -1,12 +1,15 @@
 # Mantra FE
 
-Mantra FE is a browser-based voice control UI for a DAW. It captures wake-word and speech input, manages workflows and MIDI controls, and sends commands to the Mantra Engine for intent parsing and DAW routing.
+Mantra FE is a browser-based voice control UI for a DAW. It captures wake-word and speech input,
+manages workflows and MIDI controls, and imports Mantra Engine in-process for interpretation and
+context. It sends MIP intents directly to the Ableton Remote Script over the existing WebSocket.
 
 ## What’s included
 
 - Wake-word detection and speech recognition via the Web Speech API
 - MIDI input and output plumbing
-- Mantra Engine integration over WebSocket
+- Mantra Engine integration as an in-process library
+- Direct WebSocket integration with the Ableton Remote Script
 - Minimal UI to start/stop listening and view transcripts
 - Workflow builder with text and MIDI actions
 
@@ -53,7 +56,7 @@ capture with the button or MIDI. No button press is needed to finish a command.
 ## Getting started
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
@@ -74,6 +77,10 @@ reload the control surface after updating the installed script.
 - `npm run start` – start production server
 - `npm run lint` – lint
 - `npm run test` – run Vitest suite
+
+The portable automated test pipeline is documented in the
+[mantra-docker repository](https://github.com/jbflow/mantra-docker/blob/main/README.md). It tests
+source checkouts in containers and does not start standalone Engine or MIP services.
 
 ## Structure (high level)
 
