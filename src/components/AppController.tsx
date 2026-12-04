@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { parseTextToIntents } from "mantra-engine";
-import type { Intent, TargetRef } from "musical-intent-protocol";
+import { MantraEngine } from "mantra-engine";
+import type { Intent } from "musical-intent-protocol";
 import { MidiRouter } from "@/domains/midi/MidiRouter";
 import { DawSocket, type DawMessage, type DawSessionState } from "@/domains/websocket";
 import { RecognitionService } from "@/domains/speech/RecognitionService";
@@ -55,8 +55,7 @@ const makeActivity = (label: string, kind: ActivityItem["kind"]): ActivityItem =
   kind
 });
 
-type TargetBinding = { session: string; track: string; device?: string };
-type PendingCreation = { intent: Intent; session: string; existingIds: Set<string>; name?: string };
+type PendingIntent = { intent: Intent; contextRevision: number };
 
 const isSessionState = (value: unknown): value is DawSessionState => {
   if (!value || typeof value !== "object") return false;
@@ -102,6 +101,9 @@ const isSessionState = (value: unknown): value is DawSessionState => {
   };
   if (!selected(state.selected_track_id, state.selected_track, "track") ||
     !selected(state.selected_device_id, state.selected_device, "device")) return false;
+  for (const [id, type] of [[state.selected_scene_id, "scene"], [state.selected_clip_id, "clip"]] as const) {
+    if (id !== undefined && id !== null && (typeof id !== "string" || byId.get(id)?.type !== type)) return false;
+  }
   if (state.selected_device_id === null) return true;
   let parent = typeof state.selected_device_id === "string" ? byId.get(state.selected_device_id)?.parent_id : undefined;
   const visited = new Set<string>();
@@ -111,81 +113,6 @@ const isSessionState = (value: unknown): value is DawSessionState => {
     parent = byId.get(parent)?.parent_id;
   }
   return parent === state.selected_track_id && typeof parent === "string";
-};
-
-const intentTarget = (intent: Intent): TargetRef | undefined =>
-  "target" in intent.intent ? intent.intent.target : undefined;
-
-const validBinding = (binding: TargetBinding, state: DawSessionState): boolean => {
-  if (state.session_id !== binding.session || !state.entities) return false;
-  const track = state.entities.find((entity) => entity.type === "track" && entity.id === binding.track);
-  if (!track || state.entities.filter((entity) => entity.type === "track" &&
-    entity.name.trim().toLowerCase() === track.name.trim().toLowerCase()).length !== 1) return false;
-  if (track.kind !== "return" && track.kind !== "master" && !state.visible_track_ids.includes(track.id)) return false;
-  if (!binding.device) return true;
-  const device = state.entities.find((entity) => entity.type === "device" && entity.id === binding.device);
-  if (!device) return false;
-  let parent = device.parent_id;
-  const visited = new Set<string>();
-  while (parent !== track.id && parent !== state.session_id) {
-    if (visited.has(parent)) return false;
-    visited.add(parent);
-    const ancestor = state.entities.find((entity) => entity.id === parent);
-    if (!ancestor) return false;
-    parent = ancestor.parent_id;
-  }
-  return parent === track.id && state.entities.filter((entity) => entity.type === "device" &&
-    entity.parent_id === device.parent_id && entity.name === device.name).length === 1;
-};
-
-const bindTarget = (intent: Intent, state: DawSessionState): TargetBinding | null => {
-  const target = intentTarget(intent);
-  if (!target || !state.session_id || !state.entities) return null;
-  const tracks = state.entities.filter((entity) => entity.type === "track");
-  const visible = state.visible_track_ids.flatMap((id) => {
-    const track = tracks.find((entity) => entity.id === id);
-    return track ? [track] : [];
-  });
-  const pool = [...visible, ...tracks.filter((entity) => entity.kind === "return")];
-  const master = tracks.find((entity) => entity.kind === "master");
-  const findMatches = (query: string, candidates: typeof tracks, partial = false) => {
-    const raw = query.trim().toLowerCase();
-    const variants = [raw, raw.replace(/_/g, " ")];
-    return candidates.filter((entity) => variants.some((value) => partial
-      ? entity.name.trim().toLowerCase().includes(value)
-      : entity.name.trim().toLowerCase() === value));
-  };
-  const name = target.track_name;
-  const exact = name ? findMatches(name, [...pool, ...(master ? [master] : [])]) : [];
-  if (exact.length > 1) return null;
-  let track: (typeof tracks)[number] | undefined = exact[0];
-  if (!track && name && /^\d+$/.test(name.trim())) track = pool[Number(name) - 1];
-  if (!track && name && !/^\d+$/.test(name.trim())) {
-    const partial = findMatches(name, pool, true);
-    if (partial.length > 1) return null;
-    track = partial[0];
-  }
-  if (!track) {
-    const role = target.role ?? target.role_category ?? target.role_detail;
-    if (role === "master") track = master;
-    else if (role) {
-      const exactRole = findMatches(role, pool);
-      if (exactRole.length > 1) return null;
-      const partialRole = exactRole.length ? exactRole : findMatches(role, pool, true);
-      if (partialRole.length > 1) return null;
-      track = partialRole[0];
-    }
-  }
-  if (!track) return null;
-  const deviceName = "device_name" in target && typeof target.device_name === "string"
-    ? target.device_name
-    : intent.domain === "structure" && "device_name" in intent.intent ? intent.intent.device_name : undefined;
-  const devices = deviceName
-    ? state.entities.filter((entity) => entity.type === "device" && entity.name === deviceName && entity.parent_id === track.id)
-    : [];
-  if (deviceName && devices.length !== 1) return null;
-  const binding = { session: state.session_id, track: track.id, device: devices[0]?.id };
-  return validBinding(binding, state) ? binding : null;
 };
 
 export default function AppController() {
@@ -220,11 +147,9 @@ export default function AppController() {
   const webSpeechLanguage = recognitionEngine === "web-speech" ? language : undefined;
 
   const dawSocketRef = useRef<DawSocket | null>(null);
+  const engineRef = useRef<MantraEngine | null>(null);
+  if (!engineRef.current) engineRef.current = new MantraEngine();
   const lastIntentRef = useRef<Intent | undefined>(undefined);
-  const targetBindingRef = useRef<TargetBinding | null>(null);
-  const pendingCreationRef = useRef<PendingCreation | null>(null);
-  const invalidTargetRef = useRef(false);
-  const invalidDeviceRef = useRef(false);
   const snapshotFailedRef = useRef(false);
   const sessionStateRef = useRef<DawSessionState | null>(null);
   const connectPromiseRef = useRef<Promise<boolean> | null>(null);
@@ -240,8 +165,8 @@ export default function AppController() {
   const processTranscriptRef = useRef<(text: string) => Promise<void>>(async () => undefined);
   const ttsRef = useRef<TtsService | null>(null);
   const speakResponsesRef = useRef(speakResponses);
-  const intentByIdRef = useRef<Map<string, Intent>>(new Map());
-  const pendingBatchRef = useRef<Intent[]>([]);
+  const intentByIdRef = useRef<Map<string, PendingIntent>>(new Map());
+  const pendingBatchRef = useRef<PendingIntent[][]>([]);
   wakeEnabledRef.current = wakeEnabled;
   speakResponsesRef.current = speakResponses;
 
@@ -251,14 +176,9 @@ export default function AppController() {
 
   const invalidateSession = () => {
     sessionStateRef.current = null;
+    engineRef.current?.syncLiveState(null);
     snapshotFailedRef.current = false;
-    if (targetBindingRef.current || (lastIntentRef.current && intentTarget(lastIntentRef.current))) {
-      invalidTargetRef.current = true;
-    }
-    if (targetBindingRef.current?.device) invalidDeviceRef.current = true;
     lastIntentRef.current = undefined;
-    targetBindingRef.current = null;
-    pendingCreationRef.current = null;
     pendingBatchRef.current = [];
     intentByIdRef.current.clear();
     setSessionState(null);
@@ -366,22 +286,16 @@ export default function AppController() {
     const onMessage = (message: DawMessage) => {
       if (message.type === "ack") {
         addActivity(`Accepted ${message.ids.length} action${message.ids.length === 1 ? "" : "s"}`, "received");
+        const batch = pendingBatchRef.current.shift() ?? [];
         message.ids.forEach((id, index) => {
-          const intent = pendingBatchRef.current[index];
-          if (intent) intentByIdRef.current.set(id, intent);
+          const entry = batch[index];
+          if (entry) intentByIdRef.current.set(id, entry);
         });
-        pendingBatchRef.current = [];
       } else if (message.type === "result") {
-        const intent = intentByIdRef.current.get(message.id);
-        const pending = pendingCreationRef.current;
-        if (pending && intent === pending.intent) {
-          const details = message.details;
-          if (message.status === "ok" && details && typeof details === "object" &&
-            "track_name" in details && typeof details.track_name === "string") {
-            pending.name = details.track_name;
-          } else {
-            pendingCreationRef.current = null;
-          }
+        const entry = intentByIdRef.current.get(message.id);
+        const intent = entry?.intent;
+        if (entry) {
+          engineRef.current?.recordExecution(entry.intent, message.status, message.details, entry.contextRevision);
         }
         const details = message.details === undefined
           ? ""
@@ -394,48 +308,15 @@ export default function AppController() {
         }
         intentByIdRef.current.delete(message.id);
       } else if (message.type === "error") {
+        const rejected = pendingBatchRef.current.shift() ?? [];
+        engineRef.current?.cancelPendingExecutions(rejected.map(({ intent }) => intent));
         const label = `${message.code}: ${message.message}`;
         setError(label);
         addActivity(label, "error");
       } else if (message.type === "state") {
-        const binding = targetBindingRef.current;
         const state = isSessionState(message.state) ? message.state : null;
-        if (!state) {
-          if (binding || (lastIntentRef.current && intentTarget(lastIntentRef.current))) {
-            invalidTargetRef.current = true;
-          }
-          lastIntentRef.current = undefined;
-          if (binding?.device) invalidDeviceRef.current = true;
-          targetBindingRef.current = null;
-          pendingCreationRef.current = null;
-        } else if (binding && !validBinding(binding, state)) {
-          const track = { session: binding.session, track: binding.track };
-          if (binding.device && validBinding(track, state)) {
-            invalidDeviceRef.current = true;
-            targetBindingRef.current = track;
-          } else {
-            invalidTargetRef.current = true;
-            if (binding.device) invalidDeviceRef.current = true;
-            lastIntentRef.current = undefined;
-            targetBindingRef.current = null;
-          }
-        }
-        const pending = pendingCreationRef.current;
-        if (state && pending?.name) {
-          const created = state.session_id === pending.session
-            ? state.entities?.filter((entity) => entity.type === "track" && entity.name === pending.name &&
-              !pending.existingIds.has(entity.id))
-            : [];
-          if (created?.length === 1) {
-            const candidate = { session: pending.session, track: created[0].id };
-            if (validBinding(candidate, state)) {
-              targetBindingRef.current = candidate;
-              invalidTargetRef.current = false;
-              lastIntentRef.current = pending.intent;
-            }
-          }
-          pendingCreationRef.current = null;
-        }
+        engineRef.current?.syncLiveState(state);
+        if (!state) lastIntentRef.current = undefined;
         snapshotFailedRef.current = !state;
         if (!state) {
           setConnectionStatus("error");
@@ -510,22 +391,9 @@ export default function AppController() {
       return false;
     }
     try {
-      const binding = targetBindingRef.current;
-      const boundTrack = binding && sessionStateRef.current.entities?.find((entity) => entity.id === binding.track);
-      const boundDevice = binding?.device && sessionStateRef.current.entities?.find((entity) => entity.id === binding.device);
-      const previousIntent: Intent | undefined = invalidTargetRef.current ? undefined : boundTrack
-        ? { domain: "structure", intent: { action: "mute", target: { track_name: boundTrack.name } } }
-        : lastIntentRef.current;
-      const result = parseTextToIntents(text, {
-        tracks: invalidTargetRef.current || invalidDeviceRef.current
-          ? sessionStateRef.current.tracks.map((track) => ({ ...track, devices: [] }))
-          : sessionStateRef.current.tracks,
-        scenes: sessionStateRef.current?.scenes,
-        selectedTrack: invalidTargetRef.current ? null : boundDevice && boundTrack ? boundTrack.name : sessionStateRef.current.selected_track,
-        selectedDevice: invalidTargetRef.current || invalidDeviceRef.current
-          ? null : boundDevice ? boundDevice.name : sessionStateRef.current.selected_device,
-        previousIntent
-      });
+      const engine = engineRef.current;
+      if (!engine) throw new Error("Mantra Engine is unavailable.");
+      const result = engine.parseText(text);
       if (result.clarifications?.length) {
         const message = result.clarifications.join(" ");
         setError(message);
@@ -547,27 +415,18 @@ export default function AppController() {
         addActivity(message, "error");
         return false;
       }
-      socket.send({ type: "intent", payload: result.intents, source: "ui" });
-      pendingCreationRef.current = null;
-      lastIntentRef.current = result.intents[result.intents.length - 1];
-      if (lastIntentRef.current.domain === "structure" &&
-        ["create_track", "duplicate_track", "remove_track"].includes(lastIntentRef.current.intent.action)) {
-        if (lastIntentRef.current.intent.action === "create_track" && sessionStateRef.current.session_id) {
-          pendingCreationRef.current = {
-            intent: lastIntentRef.current,
-            session: sessionStateRef.current.session_id,
-            existingIds: new Set(sessionStateRef.current.entities?.map((entity) => entity.id))
-          };
-        }
-        targetBindingRef.current = null;
-        lastIntentRef.current = undefined;
-        invalidTargetRef.current = true;
-      } else if (intentTarget(lastIntentRef.current)) {
-        targetBindingRef.current = bindTarget(lastIntentRef.current, sessionStateRef.current);
-        invalidTargetRef.current = !targetBindingRef.current;
-        if (targetBindingRef.current?.device) invalidDeviceRef.current = false;
+      const contextRevision = engine.beginExecution(result.intents);
+      try {
+        socket.send({ type: "intent", payload: result.intents, source: "ui" });
+      } catch (cause) {
+        engine.cancelPendingExecutions(result.intents);
+        throw cause;
       }
-      pendingBatchRef.current = result.intents;
+      lastIntentRef.current = result.intents[result.intents.length - 1];
+      pendingBatchRef.current.push(result.intents.map((intent) => ({
+        intent,
+        contextRevision,
+      })));
       addActivity(`Sent ${result.intents.length} MIP intent${result.intents.length === 1 ? "" : "s"}`, "sent");
       return true;
     } catch (cause) {

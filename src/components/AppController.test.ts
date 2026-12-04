@@ -276,6 +276,137 @@ describe("AppController MIP integration", () => {
     ]);
   });
 
+  it("follows a loaded device and successful parameter adjustments, then respects Live selection", async () => {
+    await mount();
+    const socket = await say("play");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["play"], status: "accepted" });
+      socket!.receive({ type: "result", id: "play", status: "ok" });
+    });
+    const bass = { id: "bass", type: "track", name: "Bass", parent_id: "session", index: 0 };
+    const lead = { id: "lead", type: "track", name: "Lead", parent_id: "session", index: 1 };
+    const tracks = [
+      { index: 0, name: "Bass", mute: false, solo: false, arm: false, volume: 0, devices: [], clips: [] },
+      { index: 1, name: "Lead", mute: false, solo: false, arm: false, volume: 0, devices: ["Synth"], clips: [] },
+    ];
+    const leadDevice = { id: "synth", type: "device", name: "Synth", parent_id: "lead", index: 0 };
+    const leadCutoff = { id: "lead-cutoff", type: "parameter", name: "Cutoff", parent_id: "synth",
+      index: 0, display_value: 400, is_quantized: false };
+    const before = { ...emptyState, entities: [bass, lead, leadDevice, leadCutoff], tracks,
+      selected_track: "Bass", selected_track_id: "bass", selected_device: null, selected_device_id: null };
+    await act(async () => socket!.receive({ type: "state", state: before }));
+    await typeCommand("load Serum");
+    expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0]).toMatchObject({
+      domain: "structure", intent: { action: "load_device", target: { track_name: "Bass" }, device: "Serum" },
+    });
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["load"], status: "accepted" });
+      socket!.receive({ type: "result", id: "load", status: "ok", details: { device: "Serum" } });
+    });
+    const serum = { id: "serum", type: "device", name: "Serum", parent_id: "bass", index: 0 };
+    const cutoff = { id: "cutoff", type: "parameter", name: "Cutoff", parent_id: "serum",
+      index: 0, display_value: 1000, is_quantized: false };
+    const resonance = { id: "resonance", type: "parameter", name: "Resonance", parent_id: "serum",
+      index: 1, display_value: 40, is_quantized: false };
+    const loaded = { ...before, entities: [...before.entities, serum, cutoff, resonance],
+      tracks: [{ ...tracks[0], devices: ["Serum"] }, tracks[1]] };
+    await act(async () => socket!.receive({ type: "state", state: loaded }));
+    await typeCommand("turn the cutoff down");
+    const first = JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0];
+    expect(first.intent).toEqual({ action: "decrease",
+      target: { track_name: "Bass", device_index: 0, parameter_index: 0 }, amount: 50 });
+    const sent = socket!.send.mock.calls.length;
+    await typeCommand("a bit more");
+    expect(socket!.send).toHaveBeenCalledTimes(sent);
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["cutoff"], status: "accepted" });
+      socket!.receive({ type: "result", id: "cutoff", status: "ok" });
+    });
+    await typeCommand("a bit more");
+    expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0]).toEqual(first);
+    await typeCommand("actually, open the resonance up");
+    expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0].intent.target.parameter_index).toBe(1);
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["more"], status: "accepted" });
+      socket!.receive({ type: "result", id: "more", status: "ok" });
+    });
+    const pending = socket!.send.mock.calls.length;
+    await typeCommand("a bit more");
+    expect(socket!.send).toHaveBeenCalledTimes(pending);
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["resonance"], status: "accepted" });
+      socket!.receive({ type: "result", id: "resonance", status: "ok" });
+    });
+    await typeCommand("a bit more");
+    expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0].intent.target.parameter_index).toBe(1);
+    const beforeDelete = socket!.send.mock.calls.length;
+    await typeCommand("delete it");
+    expect(socket!.send).toHaveBeenCalledTimes(beforeDelete);
+    await act(async () => socket!.receive({ type: "state", state: {
+      ...loaded, selected_track: "Lead", selected_track_id: "lead", selected_device: "Synth", selected_device_id: "synth",
+    } }));
+    await typeCommand("increase cutoff");
+    expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0].intent.target).toEqual({
+      track_name: "Lead", device_index: 0, parameter_index: 0,
+    });
+  });
+
+  it("launches Live's selected clip without treating it as a track for deletion", async () => {
+    await mount();
+    const socket = await say("play");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["play"], status: "accepted" });
+      socket!.receive({ type: "result", id: "play", status: "ok" });
+    });
+    const state = {
+      ...emptyState,
+      entities: [
+        { id: "bass", type: "track", name: "Bass", parent_id: "session", index: 0 },
+        { id: "slot", type: "clip_slot", name: "Slot", parent_id: "bass", index: 0 },
+        { id: "clip", type: "clip", name: "Verse", parent_id: "slot", index: 0 },
+      ],
+      tracks: [{ index: 0, name: "Bass", mute: false, solo: false, arm: false, volume: 0, devices: [], clips: ["Verse"] }],
+      selected_track: "Bass", selected_track_id: "bass", selected_clip_id: "clip",
+    };
+    await act(async () => socket!.receive({ type: "state", state }));
+    await typeCommand("launch it");
+    expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload).toEqual([{
+      domain: "performance", intent: { action: "trigger_clip", target: { track_name: "Bass" }, clip_name: "1" },
+    }]);
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["launch-clip"], status: "accepted" });
+      socket!.receive({ type: "result", id: "launch-clip", status: "ok" });
+    });
+    const sent = socket!.send.mock.calls.length;
+    await typeCommand("delete it");
+    expect(socket!.send).toHaveBeenCalledTimes(sent);
+  });
+
+  it("only resolves destructive track pronouns after the track action succeeds", async () => {
+    await mount();
+    const socket = await say("play");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["play"], status: "accepted" });
+      socket!.receive({ type: "result", id: "play", status: "ok" });
+      socket!.receive({ type: "state", state: {
+        ...emptyState,
+        tracks: [{ index: 0, name: "Bass", mute: false, solo: false, arm: false, volume: 0, devices: [], clips: [] }],
+        entities: [{ id: "bass", type: "track", name: "Bass", parent_id: "session", index: 0 }],
+        selected_track: "Bass", selected_track_id: "bass",
+      } });
+    });
+    await typeCommand("mute bass");
+    const sent = socket!.send.mock.calls.length;
+    await typeCommand("delete it");
+    expect(socket!.send).toHaveBeenCalledTimes(sent);
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["mute"], status: "accepted" });
+      socket!.receive({ type: "result", id: "mute", status: "ok" });
+    });
+    await typeCommand("delete it");
+    expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0].intent.action).toBe("remove_track");
+  });
+
   it("passes series values and track targets through without narrowing the intent", async () => {
     await mount();
     const socket = await typeCommand("set pitch series to 60, 62 on drums");
@@ -415,6 +546,10 @@ describe("AppController MIP integration", () => {
   it("preserves the previous target across unrelated changes and target renames", async () => {
     await mount();
     const socket = await say("play");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["play"], status: "accepted" });
+      socket!.receive({ type: "result", id: "play", status: "ok" });
+    });
     const state = {
       session_id: "session",
       entities: [{ id: "track-1", type: "track", name: "808 Drums", parent_id: "session", index: 0 }],
@@ -432,11 +567,19 @@ describe("AppController MIP integration", () => {
     };
     await act(async () => socket!.receive({ type: "state", state }));
     await typeCommand("mute 808 Drumz");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["mute"], status: "accepted" });
+      socket!.receive({ type: "result", id: "mute", status: "ok" });
+    });
     await act(async () => socket!.receive({
       type: "state",
       state: { ...state, tracks: [{ ...state.tracks[0], mute: true }] },
     }));
     await typeCommand("solo it");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["solo"], status: "accepted" });
+      socket!.receive({ type: "result", id: "solo", status: "ok" });
+    });
     expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0].intent.target).toEqual({ track_name: "808 Drums" });
 
     await act(async () => socket!.receive({
@@ -448,6 +591,10 @@ describe("AppController MIP integration", () => {
       },
     }));
     await typeCommand("solo it");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["solo-renamed"], status: "accepted" });
+      socket!.receive({ type: "result", id: "solo-renamed", status: "ok" });
+    });
     expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0].intent.target).toEqual({ track_name: "Kit" });
     await typeCommand("mute kit");
     expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0].intent.target).toEqual({ track_name: "Kit" });
@@ -491,6 +638,10 @@ describe("AppController MIP integration", () => {
     };
     await act(async () => socket!.receive({ type: "state", state }));
     await typeCommand("mute kit");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["mute-kit"], status: "accepted" });
+      socket!.receive({ type: "result", id: "mute-kit", status: "ok" });
+    });
     await act(async () => socket!.receive({
       type: "state",
       state: { ...state, entities: [{ ...state.entities[0], id: "replacement" }] },
@@ -565,6 +716,10 @@ describe("AppController MIP integration", () => {
   it("never substitutes the selected track after the previous target is removed", async () => {
     await mount();
     const socket = await say("play");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["play"], status: "accepted" });
+      socket!.receive({ type: "result", id: "play", status: "ok" });
+    });
     const state = {
       ...emptyState,
       entities: [
@@ -598,9 +753,13 @@ describe("AppController MIP integration", () => {
     expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0].intent.target).toEqual({ track_name: "Bass" });
   });
 
-  it("retains a device target across selection changes and rejects it after deletion", async () => {
+  it("uses a device selected directly in Live rather than the previous device", async () => {
     await mount();
     const socket = await say("play");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["play"], status: "accepted" });
+      socket!.receive({ type: "result", id: "play", status: "ok" });
+    });
     const state = {
       ...emptyState,
       entities: [
@@ -615,11 +774,19 @@ describe("AppController MIP integration", () => {
     };
     await act(async () => socket!.receive({ type: "state", state }));
     await typeCommand("increase attack on Compressor on Kit by 5 ms");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["compressor-attack"], status: "accepted" });
+      socket!.receive({ type: "result", id: "compressor-attack", status: "ok" });
+    });
     await act(async () => socket!.receive({
       type: "state", state: { ...state, selected_device: "EQ Eight", selected_device_id: "eq" },
     }));
     await typeCommand("increase attack by 5 ms");
-    expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0].intent.target.device_name).toBe("Compressor");
+    expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0].intent.target.device_name).toBe("EQ Eight");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["eq-attack"], status: "accepted" });
+      socket!.receive({ type: "result", id: "eq-attack", status: "ok" });
+    });
     await act(async () => socket!.receive({
       type: "state",
       state: {
@@ -630,7 +797,11 @@ describe("AppController MIP integration", () => {
       },
     }));
     await typeCommand("increase attack by 5 ms");
-    expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0].intent.target.device_name).toBe("Glue Compressor");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["eq-attack-after-rename"], status: "accepted" });
+      socket!.receive({ type: "result", id: "eq-attack-after-rename", status: "ok" });
+    });
+    expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0].intent.target.device_name).toBe("EQ Eight");
     await act(async () => socket!.receive({
       type: "state",
       state: {
@@ -641,12 +812,7 @@ describe("AppController MIP integration", () => {
     }));
     await typeCommand("solo it");
     expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0].intent.target).toEqual({ track_name: "Kit" });
-    const sent = socket!.send.mock.calls.length;
     await typeCommand("increase attack by 5 ms");
-    expect(socket!.send).toHaveBeenCalledTimes(sent);
-    await typeCommand("increase attack on Kit by 5 ms");
-    expect(socket!.send).toHaveBeenCalledTimes(sent);
-    await typeCommand("increase attack on EQ Eight on Kit by 5 ms");
     expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0].intent.target.device_name).toBe("EQ Eight");
   });
 
@@ -660,7 +826,15 @@ describe("AppController MIP integration", () => {
       selected_track: "Kit", selected_track_id: "kit",
     };
     await act(async () => socket!.receive({ type: "state", state }));
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["play"], status: "accepted" });
+      socket!.receive({ type: "result", id: "play", status: "ok" });
+    });
     await typeCommand("mute kit");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["mute"], status: "accepted" });
+      socket!.receive({ type: "result", id: "mute", status: "ok" });
+    });
     await typeCommand("create midi bass track");
     const sent = socket!.send.mock.calls.length;
     await typeCommand("solo it");
@@ -684,6 +858,10 @@ describe("AppController MIP integration", () => {
   it("binds numbered tracks in Live's visible order and invalidates hidden targets", async () => {
     await mount();
     const socket = await say("play");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["play"], status: "accepted" });
+      socket!.receive({ type: "result", id: "play", status: "ok" });
+    });
     const state = {
       ...emptyState,
       entities: [
@@ -699,6 +877,10 @@ describe("AppController MIP integration", () => {
     };
     await act(async () => socket!.receive({ type: "state", state }));
     await typeCommand("mute track 2");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["mute-kit"], status: "accepted" });
+      socket!.receive({ type: "result", id: "mute-kit", status: "ok" });
+    });
     await typeCommand("solo it");
     expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0].intent.target).toEqual({ track_name: "Kit" });
     await act(async () => socket!.receive({ type: "state", state: { ...state, visible_track_ids: ["bass"] } }));

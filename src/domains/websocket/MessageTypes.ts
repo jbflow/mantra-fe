@@ -53,6 +53,8 @@ export type DawSessionState = {
   selected_device: string | null;
   selected_track_id: string | null;
   selected_device_id: string | null;
+  selected_scene_id?: string | null;
+  selected_clip_id?: string | null;
   tempo: number;
   time_signature: string;
   is_playing: boolean;
