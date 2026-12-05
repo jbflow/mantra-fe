@@ -38,6 +38,7 @@ export type DawEntity = {
   value?: number | string;
   display_value?: number | string | null;
   is_quantized?: boolean;
+  selected_note_ids?: string[];
 };
 
 /** A complete snapshot, refreshed on connection and when Live changes. */
@@ -54,6 +55,7 @@ export type DawSessionState = {
   selected_track_id: string | null;
   selected_device_id: string | null;
   selected_scene_id?: string | null;
+  selected_clip_slot_id?: string | null;
   selected_clip_id?: string | null;
   tempo: number;
   time_signature: string;

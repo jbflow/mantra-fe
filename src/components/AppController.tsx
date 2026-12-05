@@ -104,6 +104,9 @@ const isSessionState = (value: unknown): value is DawSessionState => {
   for (const [id, type] of [[state.selected_scene_id, "scene"], [state.selected_clip_id, "clip"]] as const) {
     if (id !== undefined && id !== null && (typeof id !== "string" || byId.get(id)?.type !== type)) return false;
   }
+  if (state.selected_clip_slot_id !== undefined && state.selected_clip_slot_id !== null &&
+      (typeof state.selected_clip_slot_id !== "string" ||
+       byId.get(state.selected_clip_slot_id)?.type !== "clip_slot")) return false;
   if (state.selected_device_id === null) return true;
   let parent = typeof state.selected_device_id === "string" ? byId.get(state.selected_device_id)?.parent_id : undefined;
   const visited = new Set<string>();

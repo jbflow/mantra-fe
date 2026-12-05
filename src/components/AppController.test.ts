@@ -314,7 +314,8 @@ describe("AppController MIP integration", () => {
     await typeCommand("turn the cutoff down");
     const first = JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload[0];
     expect(first.intent).toEqual({ action: "decrease",
-      target: { track_name: "Bass", device_index: 0, parameter_index: 0 }, amount: 50 });
+      target: { track_name: "Bass", device_index: 0, parameter_index: 0 },
+      amount: 10, relative_steps: true });
     const sent = socket!.send.mock.calls.length;
     await typeCommand("a bit more");
     expect(socket!.send).toHaveBeenCalledTimes(sent);
@@ -351,7 +352,7 @@ describe("AppController MIP integration", () => {
     });
   });
 
-  it("launches Live's selected clip without treating it as a track for deletion", async () => {
+  it("launches and follows Live's selected clip for subsequent deletion", async () => {
     await mount();
     const socket = await say("play");
     await act(async () => {
@@ -377,9 +378,14 @@ describe("AppController MIP integration", () => {
       socket!.receive({ type: "ack", ids: ["launch-clip"], status: "accepted" });
       socket!.receive({ type: "result", id: "launch-clip", status: "ok" });
     });
-    const sent = socket!.send.mock.calls.length;
     await typeCommand("delete it");
-    expect(socket!.send).toHaveBeenCalledTimes(sent);
+    expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload).toEqual([{
+      domain: "structure",
+      intent: {
+        action: "delete_clip",
+        target: { track_name: "Bass", clip_name: "Verse" },
+      },
+    }]);
   });
 
   it("only resolves destructive track pronouns after the track action succeeds", async () => {
