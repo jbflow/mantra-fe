@@ -1,4 +1,5 @@
 import type { Listener } from '@/domains/shared/TinyEmitter';
+import type { RecognitionInput } from 'mantra-engine';
 
 export type RecognitionEngineId = 'web-speech' | 'whisper';
 
@@ -12,7 +13,7 @@ export type RecognitionState = 'loading' | 'ready' | 'listening' | 'transcribing
 
 export type RecognitionEvents = {
   partial: string;
-  final: string;
+  final: RecognitionInput;
   error: Error;
   status: { state: RecognitionState; progress?: number; device?: string };
 };

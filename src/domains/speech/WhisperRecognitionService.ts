@@ -4,8 +4,7 @@ import type {
   SpeechRecognitionEngine,
   WhisperModelId,
 } from '@/domains/speech/SpeechRecognitionEngine';
-import type { Intent } from 'musical-intent-protocol';
-import { normalizeSpeechTranscript, protocolActions, protocolDefinitions } from './musicalNormalization';
+import { mipSchemaV0_3, type Intent } from 'musical-intent-protocol';
 import { SilenceDetector } from './SilenceDetector';
 
 type Transcriber = (
@@ -33,7 +32,16 @@ type PromptTranscriber = Transcriber & {
 const SAMPLE_RATE = 16000;
 const TICK_MS = 1000;
 
+const protocolDefinitions = mipSchemaV0_3.definitions;
 const roles = new Set<string>(protocolDefinitions.Role.enum);
+const protocolActions = new Set(Object.values(protocolDefinitions).flatMap((definition) => {
+  if (!('oneOf' in definition)) return [];
+  return definition.oneOf.flatMap((option) => {
+    if (!('properties' in option) || !('action' in option.properties) ||
+        !('const' in option.properties.action)) return [];
+    return [option.properties.action.const];
+  });
+}));
 
 export function whisperVocabulary(lastIntent?: Intent): string {
   const terms = ['quantize', 'metronome', 'chord progression', 'hihat'];
@@ -290,7 +298,7 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
       text = text.trim();
       if (commit) {
         if (!text) throw new Error('Whisper did not recognize any speech');
-        this.emitter.emit('final', normalizeSpeechTranscript(text));
+        this.emitter.emit('final', { provider: 'whisper', language: 'en', segments: [{ transcript: text }] });
         this.chunks = [];
         this.hasVoice = false;
       } else {

@@ -135,7 +135,7 @@ describe('WhisperRecognitionService', () => {
 
     const service = new WhisperRecognitionService({ model: 'Xenova/whisper-small.en' });
     const partials: string[] = [];
-    const finals: string[] = [];
+    const finals: RecognitionEvents['final'][] = [];
     service.on('partial', (text) => partials.push(text));
     service.on('final', (text) => finals.push(text));
     await service.initialize();
@@ -154,7 +154,7 @@ describe('WhisperRecognitionService', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     expect(partials).toContain('add a saw tooth oscillator to the synth');
-    expect(finals).toEqual(['add a sawtooth oscillator to the synth']);
+    expect(finals).toEqual([{ provider: 'whisper', language: 'en', segments: [{ transcript: 'add a saw tooth oscillator to the synth' }] }]);
     expect(transcribe).toHaveBeenCalledWith(expect.any(Float32Array), { chunk_length_s: 30 });
     service.dispose();
   });
@@ -191,7 +191,7 @@ describe('WhisperRecognitionService', () => {
     let intent: Intent = { domain: 'structure', intent: { action: 'mute', target: { role: 'bass' } } };
     const service = new WhisperRecognitionService({ model: 'Xenova/whisper-small.en', getLastIntent: () => intent });
     const partials: string[] = [];
-    const finals: string[] = [];
+    const finals: RecognitionEvents['final'][] = [];
     service.on('partial', (text) => partials.push(text));
     service.on('final', (text) => finals.push(text));
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -219,7 +219,7 @@ describe('WhisperRecognitionService', () => {
       inputBuffer: { getChannelData: () => new Float32Array(4096) },
     } as unknown as AudioProcessingEvent);
     await vi.advanceTimersByTimeAsync(0);
-    expect(finals).toEqual(['ordinary speech']);
+    expect(finals).toEqual([{ provider: 'whisper', language: 'en', segments: [{ transcript: 'ordinary speech' }] }]);
     expect(transcribe).toHaveBeenLastCalledWith(expect.any(Float32Array), { chunk_length_s: 30 });
     expect(warning).toHaveBeenCalledOnce();
     warning.mockRestore();
@@ -269,7 +269,7 @@ describe('WhisperRecognitionService', () => {
     await vi.advanceTimersByTimeAsync(1000);
     audio(false);
     await vi.advanceTimersByTimeAsync(0);
-    expect(final).toHaveBeenCalledExactlyOnceWith('play the drums');
+    expect(final).toHaveBeenCalledExactlyOnceWith({ provider: 'whisper', language: 'en', segments: [{ transcript: 'play the drums' }] });
     expect(transcribe.mock.calls.at(-1)?.[0].length).toBe(64000);
     service.stop();
     await vi.advanceTimersByTimeAsync(2000);
@@ -316,14 +316,17 @@ describe('WhisperRecognitionService', () => {
     await vi.advanceTimersByTimeAsync(1);
     audio(false);
     await vi.advanceTimersByTimeAsync(0);
-    expect(final).toHaveBeenCalledExactlyOnceWith('play');
+    expect(final).toHaveBeenCalledExactlyOnceWith({ provider: 'whisper', language: 'en', segments: [{ transcript: 'play' }] });
     expect(transcribe.mock.calls[0][0].length).toBe(12800);
     await service.start();
     audio(true);
     await vi.advanceTimersByTimeAsync(500);
     audio(false);
     await vi.advanceTimersByTimeAsync(0);
-    expect(final.mock.calls).toEqual([['play'], ['stop']]);
+    expect(final.mock.calls).toEqual([
+      [{ provider: 'whisper', language: 'en', segments: [{ transcript: 'play' }] }],
+      [{ provider: 'whisper', language: 'en', segments: [{ transcript: 'stop' }] }],
+    ]);
     service.dispose();
   });
 
@@ -366,7 +369,7 @@ describe('WhisperRecognitionService', () => {
     expect(transcribe).toHaveBeenCalledOnce();
     resolvePartial?.({ text: 'mute' });
     await vi.advanceTimersByTimeAsync(0);
-    expect(final).toHaveBeenCalledExactlyOnceWith('mute bass');
+    expect(final).toHaveBeenCalledExactlyOnceWith({ provider: 'whisper', language: 'en', segments: [{ transcript: 'mute bass' }] });
     expect(transcribe).toHaveBeenCalledTimes(2);
     expect(transcribe.mock.calls[1][0].length).toBe(32000);
     service.dispose();

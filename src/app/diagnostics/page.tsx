@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { WakeWordDetector } from '@/domains/speech/WakeWordDetector';
 import { RecognitionService } from '@/domains/speech/RecognitionService';
-import { parseTextToIntents } from 'mantra-engine';
+import { MantraEngine } from 'mantra-engine';
 
 export default function Diagnostics() {
   const [wakeStatus, setWakeStatus] = useState('Not started');
@@ -57,12 +57,12 @@ export default function Diagnostics() {
         rec.on('partial', (text) => {
           setTranscript(`(partial) ${text}`);
         });
-        rec.on('final', (text) => {
-          setTranscript(`(final) ${text}`);
+        rec.on('final', (input) => {
+          const result = new MantraEngine().parseRecognition(input);
+          setTranscript(`(final) ${result.transcript}`);
           setSpeechStatus('Ready');
           setIsSpeechTesting(false);
           // Test NLP
-          const result = parseTextToIntents(text);
           if (result.errors?.length) {
             setNlpResult(`Errors: ${result.errors.join(', ')}`);
           } else {

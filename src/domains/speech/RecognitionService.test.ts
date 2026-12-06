@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { RecognitionService } from './RecognitionService';
+import type { RecognitionInput } from 'mantra-engine';
+
+const webResult = (...segments: Array<[string, number?]>): RecognitionInput => ({
+  provider: 'web-speech', language: 'en-US',
+  segments: segments.map(([transcript, confidence]) => ({
+    transcript, ...(confidence === undefined ? {} : { confidence }), alternatives: [],
+  })),
+});
 
 /* ───────────────── Mock Web Speech API ───────────────── */
 class MockRec {
@@ -73,7 +81,7 @@ describe('RecognitionService', () => {
     svc.stop();
     end();
 
-    expect(spy).toHaveBeenCalledWith('hello');
+    expect(spy).toHaveBeenCalledWith(webResult(['hello']));
   });
 
   it('emits partial transcript', () => {
@@ -92,101 +100,24 @@ describe('RecognitionService', () => {
     expect(rec.maxAlternatives).toBeGreaterThan(1);
   });
 
-  async function recognize(alternatives: Array<[string, number]>, isFinal = true) {
-    const service = new RecognitionService();
-    const recognizer = (service as unknown as { rec: MockRec }).rec;
-    await service.start();
-    const spy = vi.fn();
-    service.on(isFinal ? 'final' : 'partial', spy);
-    const result = Object.assign(
-      alternatives.map(([transcript, confidence]) => ({ transcript, confidence })),
-      { isFinal },
-    );
-    recognizer.onresult?.({ results: [result] } as unknown as SpeechRecognitionEvent);
-    if (isFinal) {
-      service.stop();
-      end(recognizer);
-    }
-    const text = spy.mock.calls[0][0];
-    service.dispose();
-    return text;
-  }
-
-  it('prefers a similar actionable alternative with a protocol role', async () => {
-    expect(await recognize([['mute the base', 0.8], ['mute the bass', 0.76]])).toBe('mute the bass');
-  });
-
-  it('matches whole multi-word vocabulary terms without substring matches', async () => {
-    expect(await recognize([['mute electric guitar', 0.7], ['mute eclectic guitar', 0.7]])).toBe('mute electric guitar');
-    expect(await recognize([['mute eclectic guitar', 0.7], ['mute electric guitar', 0.7]])).toBe('mute electric guitar');
-    expect(await recognize([['the bassoon is loud', 0.7], ['the bass is loud', 0.7]])).toBe('the bassoon is loud');
-  });
-
-  it('respects a clear confidence advantage and does not change unrelated speech', async () => {
-    expect(await recognize([['mute the base', 0.95], ['mute the bass', 0.6]])).toBe('mute the base');
-    expect(await recognize([['play outside', 0.8], ['play the drums', 0.79]])).toBe('play outside');
-    expect(await recognize([['the base is covered', 0.8], ['the bass is covered', 0.79]])).toBe('the base is covered');
-  });
-
-  it('uses non-protocol musical vocabulary to rank similar command alternatives', async () => {
-    expect(await recognize([['add river to the track', 0.8], ['add reverb to the track', 0.77]])).toBe('add reverb to the track');
-    expect(await recognize([['add river to the midi track', 0.8], ['add reverb to the midi track', 0.79]])).toBe('add reverb to the midi track');
-    expect(await recognize([['adjust the lfo on the escalator', 0.8], ['adjust the lfo on the oscillator', 0.77]])).toBe('adjust the lfo on the oscillator');
-    expect(await recognize([['add river to the track', 0.95], ['add reverb to the track', 0.6]])).toBe('add river to the track');
-    expect(await recognize([['move the base', 0.8], ['move the bass', 0.79]])).toBe('move the base');
-  });
-
-  it('uses v0.3 parameter and parameter-series commands to rank alternatives', async () => {
-    expect(await recognize([
-      ['increase attack on base by 5 ms', 0.8],
-      ['increase attack on bass by 5 ms', 0.79],
-    ])).toBe('increase attack on bass by 5 ms');
-    expect(await recognize([
-      ['map pitch from base to lead', 0.8],
-      ['map pitch from bass to lead', 0.79],
-    ])).toBe('map pitch from bass to lead');
-  });
-
-  it('normalizes contextual musical terms only in final English results', async () => {
-    expect(await recognize([['add a saw tooth oscillator to the synth', 0.8]])).toBe('add a sawtooth oscillator to the synth');
-    expect(await recognize([['add a saw tooth oscillator to the synth', 0.8]], false)).toBe('add a saw tooth oscillator to the synth');
-  });
-
-  it('does not change numbers and uses recognizer order when confidence is missing', async () => {
-    expect(await recognize([['set tempo to 120', 0.7], ['set tempo to 130', 0.9]])).toBe('set tempo to 120');
-    expect(await recognize([['transpose bass by -2', 0.7], ['transpose bass by 2', 0.9]])).toBe('transpose bass by -2');
-    expect(await recognize([['hello world', 0], ['hello word', 0]])).toBe('hello world');
-    expect(await recognize([['mute the base', 0], ['mute the bass', 0]])).toBe('mute the bass');
-  });
-
-  it('keeps interim and non-English transcripts unchanged', async () => {
-    expect(await recognize([['mute the base', 0.8], ['mute the bass', 0.79]], false)).toBe('mute the base');
-    const other = new RecognitionService({ lang: 'fr-FR' });
-    const otherRec = (other as unknown as { rec: MockRec }).rec;
-    const spy = vi.fn();
-    other.on('final', spy);
-    await other.start();
-    const result = Object.assign([{ transcript: 'mute the base', confidence: 0.8 }, { transcript: 'mute the bass', confidence: 0.79 }], { isFinal: true });
-    otherRec.onresult?.({ results: [result] } as unknown as SpeechRecognitionEvent);
-    other.stop();
-    end(otherRec);
-    expect(spy).toHaveBeenCalledWith('mute the base');
-    other.dispose();
-  });
-
-  it('corrects command-shaped misrecognitions using engine-valid terminology', async () => {
-    expect(await recognize([['mute the high hat', 0.8]])).toBe('mute the hihat');
-    expect(await recognize([['quant eyes the hi-hat', 0.8]])).toBe('quantize the hihat');
-    expect(await recognize([['metro gnome on', 0.8]])).toBe('metronome on');
-    expect(await recognize([['cord progression C G Am F', 0.8]])).toBe('chord progression C G Am F');
-  });
-
-  it('does not correct ordinary speech, names, partials, or invalid commands', async () => {
-    expect(await recognize([['I bought a high hat', 0.8]])).toBe('I bought a high hat');
-    expect(await recognize([['rename track one to high hat', 0.8]])).toBe('rename track one to high hat');
-    expect(await recognize([['mute the high hat shop', 0.8]])).toBe('mute the high hat shop');
-    expect(await recognize([['quant eyes everything', 0.8]])).toBe('quant eyes everything');
-    expect(await recognize([['metro gnome on', 0.8]], false)).toBe('metro gnome on');
+  it('preserves all final alternatives and confidence values across browser restarts', () => {
+    const final = vi.fn();
+    svc.on('final', final);
+    rec.onresult?.({ results: [Object.assign([
+      { transcript: 'mute the base', confidence: 0.9 },
+      { transcript: 'mute the bass', confidence: 0.5 },
+    ], { isFinal: true })] } as unknown as SpeechRecognitionEvent);
+    end();
+    vi.advanceTimersByTime(250);
+    result([{ text: 'and play', final: true }]);
+    svc.stop();
+    end();
+    expect(final).toHaveBeenCalledExactlyOnceWith({
+      provider: 'web-speech', language: 'en-US', segments: [
+        { transcript: 'mute the base', confidence: 0.9, alternatives: [{ transcript: 'mute the bass', confidence: 0.5 }] },
+        { transcript: 'and play', confidence: 0.8, alternatives: [] },
+      ],
+    });
   });
 
   function audio(voice: boolean, elapsed = 0) {
@@ -211,14 +142,14 @@ describe('RecognitionService', () => {
     expect(final).not.toHaveBeenCalled();
     end();
     end();
-    expect(final).toHaveBeenCalledExactlyOnceWith('play');
+    expect(final).toHaveBeenCalledExactlyOnceWith(webResult(['play', 0.8]));
 
     await svc.start();
     audio(true);
     result([{ text: 'stop', final: true }]);
     audio(false, 1000);
     end();
-    expect(final.mock.calls).toEqual([['play'], ['stop']]);
+    expect(final.mock.calls).toEqual([[webResult(['play', 0.8])], [webResult(['stop', 0.8])]]);
   });
 
   it('keeps long sentences and natural pauses together and ignores silence before speech', () => {
@@ -236,7 +167,7 @@ describe('RecognitionService', () => {
     expect(rec.stop).not.toHaveBeenCalled();
     audio(false, 1000);
     end();
-    expect(final).toHaveBeenCalledExactlyOnceWith('set the tempo and play drums');
+    expect(final).toHaveBeenCalledExactlyOnceWith(webResult(['set the tempo', 0.8], ['and play drums', 0.8]));
   });
 
   it('does not submit an interim or incomplete result if recognition ends without finalizing it', () => {
@@ -309,7 +240,7 @@ describe('RecognitionService', () => {
     await expect(svc.start()).rejects.toThrow('still stopping');
     result([{ text: 'play the drums', final: true }]);
     end();
-    expect(final).toHaveBeenCalledExactlyOnceWith('play the drums');
+    expect(final).toHaveBeenCalledExactlyOnceWith(webResult(['play the drums', 0.8]));
     await svc.start();
     expect(rec.start).toHaveBeenCalledTimes(2);
   });

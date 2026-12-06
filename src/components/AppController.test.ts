@@ -2,9 +2,10 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AppController from "./AppController";
+import type { RecognitionInput } from "mantra-engine";
 
 const speech = vi.hoisted(() => ({
-  final: undefined as ((text: string) => void) | undefined,
+  final: undefined as ((input: RecognitionInput) => void) | undefined,
   start: vi.fn(async () => undefined),
 }));
 const tts = vi.hoisted(() => ({ speak: vi.fn() }));
@@ -17,7 +18,7 @@ const emptyState = {
 
 vi.mock("@/domains/speech/RecognitionService", () => ({
   RecognitionService: class {
-    on(event: string, handler: (text: string) => void) {
+    on(event: string, handler: (input: RecognitionInput) => void) {
       if (event === "final") speech.final = handler;
     }
     off() {}
@@ -149,7 +150,7 @@ describe("AppController MIP integration", () => {
   }
 
   async function say(text: string) {
-    await act(async () => speech.final?.(text));
+    await act(async () => speech.final?.({ provider: "web-speech", segments: [{ transcript: text }] }));
     const socket = MockWebSocket.instances.at(-1);
     if (socket?.readyState === 0) await act(async () => socket.open());
     return socket;
@@ -197,7 +198,7 @@ describe("AppController MIP integration", () => {
     const button = container.querySelector<HTMLButtonElement>(".speak-button")!;
     await act(async () => button.click());
     expect(speech.start).toHaveBeenCalledOnce();
-    await act(async () => speech.final?.("play"));
+    await act(async () => speech.final?.({ provider: "web-speech", segments: [{ transcript: "play" }] }));
     expect(button.disabled).toBe(true);
     await act(async () => button.click());
     expect(speech.start).toHaveBeenCalledOnce();
@@ -274,6 +275,26 @@ describe("AppController MIP integration", () => {
         },
       },
     ]);
+  });
+
+  it("passes speech alternatives to the engine with the current Live snapshot", async () => {
+    await mount();
+    const socket = await say("play");
+    const track = { index: 0, name: "Bass", mute: false, solo: false, arm: false, volume: 0, devices: [], clips: [] };
+    await act(async () => socket!.receive({
+      type: "state",
+      state: { ...emptyState, tracks: [track], selected_track: "Bass", selected_track_id: "bass",
+        entities: [{ id: "bass", type: "track", name: "Bass", parent_id: "session", index: 0 }] },
+    }));
+    await act(async () => speech.final?.({
+      provider: "web-speech",
+      segments: [{ transcript: "mute the base", confidence: 0.99,
+        alternatives: [{ transcript: "mute the bass", confidence: 0.2 }] }],
+    }));
+    expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload).toEqual([
+      { domain: "structure", intent: { action: "mute", target: { track_name: "Bass" } } },
+    ]);
+    expect(container.querySelector(".transcript-box")?.textContent).toContain("mute the bass");
   });
 
   it("follows a loaded device and successful parameter adjustments, then respects Live selection", async () => {
@@ -686,7 +707,7 @@ describe("AppController MIP integration", () => {
 
   it("rejects commands until a valid initial snapshot arrives and after reconnect", async () => {
     await mount();
-    await act(async () => speech.final?.("play"));
+    await act(async () => speech.final?.({ provider: "web-speech", segments: [{ transcript: "play" }] }));
     const socket = MockWebSocket.instances.at(-1)!;
     await act(async () => socket.open(false));
     expect(socket.send).not.toHaveBeenCalled();

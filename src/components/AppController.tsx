@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { MantraEngine } from "mantra-engine";
+import { MantraEngine, type ParseResult, type RecognitionInput } from "mantra-engine";
 import type { Intent } from "musical-intent-protocol";
 import { MidiRouter } from "@/domains/midi/MidiRouter";
 import { DawSocket, type DawMessage, type DawSessionState } from "@/domains/websocket";
@@ -165,7 +165,7 @@ export default function AppController() {
   const learningMidiRef = useRef(false);
   const midiNoteRef = useRef(60);
   const startSpeakingRef = useRef<() => void>(() => undefined);
-  const processTranscriptRef = useRef<(text: string) => Promise<void>>(async () => undefined);
+  const processTranscriptRef = useRef<(input: RecognitionInput) => Promise<void>>(async () => undefined);
   const ttsRef = useRef<TtsService | null>(null);
   const speakResponsesRef = useRef(speakResponses);
   const intentByIdRef = useRef<Map<string, PendingIntent>>(new Map());
@@ -383,7 +383,7 @@ export default function AppController() {
     return pending;
   };
 
-  const runTextAction = (socket: DawSocket, text: string) => {
+  const runTextAction = (socket: DawSocket, text: string, parsed?: ParseResult) => {
     if (!text.trim()) return false;
     if (!socket.isOpen() || !sessionStateRef.current) {
       const message = snapshotFailedRef.current
@@ -396,7 +396,7 @@ export default function AppController() {
     try {
       const engine = engineRef.current;
       if (!engine) throw new Error("Mantra Engine is unavailable.");
-      const result = engine.parseText(text);
+      const result = parsed ?? engine.parseText(text);
       if (result.clarifications?.length) {
         const message = result.clarifications.join(" ");
         setError(message);
@@ -458,8 +458,8 @@ export default function AppController() {
     }
   };
 
-  const handleTranscript = async (text: string) => {
-    const transcript = text.trim();
+  const handleTranscript = async (input: RecognitionInput) => {
+    let transcript = input.segments.map((segment) => segment.transcript.trim()).filter(Boolean).join(" ");
     if (!transcript) return;
     setError(null);
     setFinalTranscript(transcript);
@@ -472,12 +472,29 @@ export default function AppController() {
       return;
     }
 
+    let result: ReturnType<MantraEngine["parseRecognition"]> | undefined;
+    try {
+      if (input.provider !== "typed") {
+        if (!engineRef.current) throw new Error("Mantra Engine is unavailable.");
+        result = engineRef.current.parseRecognition(input);
+      }
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "Unable to interpret speech";
+      setError(message);
+      addActivity(message, "error");
+      setVoiceStatus("error");
+      return;
+    }
+    if (result) {
+      transcript = result.transcript;
+      setFinalTranscript(transcript);
+    }
     const normalized = normalizeTrigger(transcript);
     const workflow = workflows.find((item) => item.enabled && normalizeTrigger(item.trigger) === normalized);
     if (workflow) {
       await runWorkflow(socket, workflow);
     } else {
-      runTextAction(socket, transcript);
+      runTextAction(socket, transcript, result);
     }
     setVoiceStatus(wakeEnabled ? "wake" : "idle");
   };
@@ -528,12 +545,12 @@ export default function AppController() {
     }
 
     const onPartial = (text: string) => setPartialTranscript(text);
-    const onFinal = (text: string) => {
+    const onFinal = (input: RecognitionInput) => {
       if (processingSpeechRef.current) return;
       capturePendingRef.current = false;
       processingSpeechRef.current = true;
       setIsRecording(false);
-      void processTranscriptRef.current(text).finally(() => {
+      void processTranscriptRef.current(input).finally(() => {
         processingSpeechRef.current = false;
         if (wakeEnabledRef.current) {
           wakeRef.current?.start();
@@ -894,7 +911,7 @@ export default function AppController() {
                 event.preventDefault();
                 const command = typedCommand;
                 setTypedCommand("");
-                void handleTranscript(command);
+                void handleTranscript({ provider: "typed", segments: [{ transcript: command }] });
               }}
             >
               <label className="field-label" htmlFor="typed-command">Type a command</label>

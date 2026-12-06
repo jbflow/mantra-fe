@@ -13,15 +13,11 @@ context. It sends MIP intents directly to the Ableton Remote Script over the exi
 - Minimal UI to start/stop listening and view transcripts
 - Workflow builder with text and MIDI actions
 
-For final English Web Speech results, Mantra compares similar recognition alternatives using
-engine intents, protocol terms, and a separate musical vocabulary, with a limited bias that
-respects substantially higher recognizer confidence. Final English transcripts from Web Speech
-and Whisper use the same conservative corrections: protocol-specific corrections are validated
-against the engine, while additional musical corrections require command and production context.
-Names and ordinary speech are left alone. Interim results and other languages are unchanged.
-Musical terms and contextual correction rules can be extended in
-[musicalVocabulary.ts](src/domains/speech/musicalVocabulary.ts); they do not imply engine support
-for every command.
+Web Speech preserves final alternatives and confidence values for each recognition segment.
+Whisper supplies a single transcript. The Engine uses the latest synchronized Live state to
+choose among alternatives, apply conservative English corrections, and generate validated MIP
+intents. Interim results and other languages remain unchanged. The frontend continues to handle
+provider-specific audio and Whisper prompt removal.
 
 After capture is started by the button, MIDI, or a wake word, microphone audio is monitored
 for activity. A command ends after 1 second of quiet, allowing shorter pauses within a sentence.

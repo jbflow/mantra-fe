@@ -1,97 +1,11 @@
 import { TinyEmitter } from '@/domains/shared/TinyEmitter';
 import type { RecognitionEvents, SpeechRecognitionEngine } from '@/domains/speech/SpeechRecognitionEngine';
-import { parseTextToIntents } from 'mantra-engine';
-import { musicalContextAnchor, musicalVocabulary, normalizeSpeechTranscript, protocolActions, protocolDefinitions, startsMusicalCommand } from './musicalNormalization';
+import type { RecognitionSegment } from 'mantra-engine';
 import { SilenceDetector } from './SilenceDetector';
 
 type SpeechRecCtor = new () => SpeechRecognition;
 
 const MAX_UNEXPECTED_ENDS = 5;
-
-const definitions = protocolDefinitions;
-const vocabulary = [...new Set([
-  ...definitions.Role.enum,
-  ...definitions.ScaleType.enum,
-  ...definitions.TimbreAttribute.enum,
-  ...definitions.Domain.enum,
-  ...musicalVocabulary,
-].map((term) => term.replace(/_/g, ' ')))].sort((a, b) => b.length - a.length);
-
-const commandWords = new Set([...protocolActions].map((action) => action.split('_')[0]));
-
-function vocabularyMatches(text: string): number {
-  let remaining = ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, ' ')} `;
-  let count = 0;
-  for (const term of vocabulary) {
-    const phrase = ` ${term} `;
-    if (remaining.includes(phrase)) {
-      count += term.includes(' ') ? 2 : 1;
-      remaining = remaining.replace(phrase, ' ');
-    }
-  }
-  return count;
-}
-
-function contextScore(text: string): number {
-  const firstWord = text.toLowerCase().match(/^\s*([a-z]+)/)?.[1];
-  const matches = vocabularyMatches(text);
-  const vocabularyScore = Math.min(matches, 2) * 0.05 + Math.min(Math.max(matches - 2, 0), 2) * 0.015;
-  if (firstWord && commandWords.has(firstWord)) {
-    const result = parseTextToIntents(text);
-    if (result.intents.length && !result.errors?.length) {
-      return 0.02 + vocabularyScore;
-    }
-  }
-  if (
-    /^(?:increase|decrease|raise|lower|reduce|set|turn up|turn down)\b/i.test(text) &&
-    /\b(?:by|to)\s+-?\d+(?:\.\d+)?\b/i.test(text)
-  ) {
-    return 0.02 + vocabularyScore;
-  }
-  if (startsMusicalCommand(text) && matches >= 2 && musicalContextAnchor.test(text)) {
-    return 0.02 + vocabularyScore;
-  }
-  return 0;
-}
-
-function similarTranscripts(a: string, b: string): boolean {
-  const normalize = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, '');
-  const left = normalize(a);
-  const right = normalize(b);
-  if (!left || !right || left.length > 256 || right.length > 256) return false;
-  if ((a.match(/[+-]?\d+(?:[.,]\d+)?/g) ?? []).join('|') !==
-      (b.match(/[+-]?\d+(?:[.,]\d+)?/g) ?? []).join('|')) return false;
-  let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
-  for (let i = 1; i <= left.length; i++) {
-    const current = [i];
-    for (let j = 1; j <= right.length; j++) {
-      current[j] = Math.min(current[j - 1] + 1, previous[j] + 1, previous[j - 1] + (left[i - 1] === right[j - 1] ? 0 : 1));
-    }
-    previous = current;
-  }
-  return previous[right.length] / Math.max(left.length, right.length) <= 0.35;
-}
-
-function selectTranscript(result: SpeechRecognitionResult): string {
-  const first = result[0];
-  const firstText = first.transcript.trim();
-  let selected = firstText;
-  let bestScore = contextScore(firstText);
-  for (let i = 1; i < result.length; i++) {
-    const alternative = result[i];
-    const text = alternative.transcript.trim();
-    if (!similarTranscripts(firstText, text)) continue;
-    const confidenceDifference = first.confidence > 0 && alternative.confidence > 0
-      ? alternative.confidence - first.confidence
-      : -0.01 * i;
-    const score = confidenceDifference + contextScore(text);
-    if (score > bestScore) {
-      bestScore = score;
-      selected = text;
-    }
-  }
-  return selected;
-}
 
 function getSpeechRecCtor(): SpeechRecCtor | undefined {
   const w = window as unknown as {
@@ -112,9 +26,9 @@ export class RecognitionService implements SpeechRecognitionEngine {
   private emptyRestarts = 0;
   private unexpectedEnds = 0;
   private noSpeech = false;
-  private carried = '';
+  private carried: RecognitionSegment[] = [];
   private sessionText = '';
-  private finalText = '';
+  private finalSegments: RecognitionSegment[] = [];
   private incomplete = false;
   private sessionHasInterim = false;
   private stream: MediaStream | null = null;
@@ -138,20 +52,24 @@ export class RecognitionService implements SpeechRecognitionEngine {
     this.rec.onresult = (e: SpeechRecognitionEvent) => {
       if (!this.listening && !this.stopping) return;
       const parts: string[] = [];
-      const finalParts: string[] = [];
+      const finalSegments: RecognitionSegment[] = [];
       let hasInterim = false;
       for (let i = 0; i < e.results.length; i++) {
         const result = e.results[i];
         if (!result.length) continue;
-        const text = result.isFinal && /^en(?:-|$)/i.test(this.rec.lang)
-          ? normalizeSpeechTranscript(selectTranscript(result))
-          : result[0].transcript.trim();
+        const text = result[0].transcript.trim();
         if (text) parts.push(text);
-        if (text && result.isFinal) finalParts.push(text);
+        if (text && result.isFinal) {
+          const candidates = Array.from({ length: result.length }, (_, index) => ({
+            transcript: result[index].transcript,
+            ...(Number.isFinite(result[index].confidence) ? { confidence: result[index].confidence } : {}),
+          }));
+          finalSegments.push({ ...candidates[0], alternatives: candidates.slice(1) });
+        }
         if (text && !result.isFinal) hasInterim = true;
       }
       this.sessionText = parts.join(' ');
-      this.finalText = finalParts.join(' ');
+      this.finalSegments = finalSegments;
       this.sessionHasInterim = hasInterim;
       this.emptyRestarts = 0;
       this.unexpectedEnds = 0;
@@ -178,10 +96,10 @@ export class RecognitionService implements SpeechRecognitionEngine {
         this.stopping = false;
         this.finish();
       } else if (this.listening) {
-        this.carried = [this.carried, this.finalText].filter(Boolean).join(' ');
+        this.carried.push(...this.finalSegments);
         this.incomplete ||= this.sessionHasInterim;
         this.sessionText = '';
-        this.finalText = '';
+        this.finalSegments = [];
         this.sessionHasInterim = false;
         this.emptyRestarts++;
         this.unexpectedEnds = this.noSpeech ? 0 : this.unexpectedEnds + 1;
@@ -216,9 +134,9 @@ export class RecognitionService implements SpeechRecognitionEngine {
     if (this.disposed) throw new Error('Speech recognition has been disposed');
     if (this.listening || this.starting) return;
     if (this.nativeActive || this.stopping) throw new Error('Speech recognition is still stopping');
-    this.carried = '';
+    this.carried = [];
     this.sessionText = '';
-    this.finalText = '';
+    this.finalSegments = [];
     this.incomplete = false;
     this.sessionHasInterim = false;
     this.emptyRestarts = 0;
@@ -301,7 +219,7 @@ export class RecognitionService implements SpeechRecognitionEngine {
   }
 
   private transcript() {
-    return [this.carried, this.sessionText].filter(Boolean).join(' ');
+    return [...this.carried.map((segment) => segment.transcript.trim()), this.sessionText].filter(Boolean).join(' ');
   }
 
   private clearTimers() {
@@ -310,17 +228,17 @@ export class RecognitionService implements SpeechRecognitionEngine {
   }
 
   private finish() {
-    const text = [this.carried, this.finalText].filter(Boolean).join(' ');
+    const segments = [...this.carried, ...this.finalSegments];
     const incomplete = this.incomplete || this.sessionHasInterim;
-    this.carried = '';
+    this.carried = [];
     this.sessionText = '';
-    this.finalText = '';
-    if (incomplete || (!text && this.detector.hasVoice)) {
+    this.finalSegments = [];
+    if (incomplete || (!segments.length && this.detector.hasVoice)) {
       this.emitter.emit('error', new Error('Speech recognition ended without a final transcript'));
       this.emitter.emit('status', { state: 'error' });
       return;
     }
-    if (text) this.emitter.emit('final', text);
+    if (segments.length) this.emitter.emit('final', { provider: 'web-speech', language: this.rec.lang, segments });
     this.emitter.emit('status', { state: 'ready' });
   }
 
