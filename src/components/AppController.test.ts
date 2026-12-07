@@ -456,13 +456,15 @@ describe("AppController MIP integration", () => {
     ]);
   });
 
-  it("requests a missing track role and never sends partially valid commands", async () => {
+  it("sends role-less track creation and never sends partially valid commands", async () => {
     await mount();
     const socket = await say("create a MIDI track and play");
-    expect(socket!.send).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Which track role should I create?");
+    expect(JSON.parse(socket!.send.mock.calls[0][0]).payload).toEqual([
+      { domain: "structure", intent: { action: "create_track", type: "midi" } },
+      { domain: "transport", intent: { action: "play" } },
+    ]);
     await say("mute bass and move it below drums");
-    expect(socket!.send).not.toHaveBeenCalled();
+    expect(socket!.send).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Unrecognized intent");
   });
 
