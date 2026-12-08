@@ -41,6 +41,12 @@ Disconnect and the wake-word listening switch are temporary manual overrides; th
 startup preferences remain unchanged. Microphone permission and supported recognition services
 are still required. Browsers may require user interaction before allowing audio or speech output.
 
+**Feedback level** chooses none, minimal, or detailed confirmations and errors. **Feedback
+delivery** independently selects Off, ARIA (your screen reader), or Web Speech (the browser's
+built-in voice). ARIA is not guaranteed to speak while the browser is in the background.
+If browser speech is unavailable, choose ARIA with a screen reader or use a supported browser.
+Both settings are saved locally. Existing users who disabled spoken results retain delivery Off.
+
 ## MVP checklist (proposed)
 
 - [ ] Start/stop listening UI works consistently

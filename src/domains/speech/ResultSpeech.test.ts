@@ -21,6 +21,15 @@ describe("describeResult", () => {
     expect(describeResult(intent, "ok", undefined)).toBe("Selected Low End");
   });
 
+  it("includes the clip and track in detailed feedback", () => {
+    const intent: Intent = {
+      domain: "performance",
+      intent: { action: "trigger_clip", target: { track_name: "Drums" }, clip_name: "Verse" }
+    };
+    expect(describeResult(intent, "ok", undefined, "detailed")).toBe("Launched clip Verse on Drums");
+    expect(describeResult(intent, "ok", undefined, "minimal")).toBe("Launched clip");
+  });
+
   it("falls back to a readable version of an unmapped action", () => {
     const intent: Intent = { domain: "pitch", intent: { action: "set_series", series: [60, 62] } };
     expect(describeResult(intent, "ok", undefined)).toBe("set series");
@@ -28,12 +37,12 @@ describe("describeResult", () => {
 
   it("speaks the error message on failure", () => {
     const intent: Intent = { domain: "structure", intent: { action: "mute", target: { role: "bass" } } };
-    expect(describeResult(intent, "error", { message: "Target track not found" })).toBe("Target track not found");
+    expect(describeResult(intent, "error", { message: "Target track not found" }, "minimal")).toBe("Target track not found");
   });
 
   it("falls back to a generic message when an error has no details", () => {
     const intent: Intent = { domain: "transport", intent: { action: "play" } };
-    expect(describeResult(intent, "error", undefined)).toBe("Command failed");
+    expect(describeResult(intent, "error", undefined, "minimal")).toBe("Command failed");
   });
 
   it("says Done when no matching intent was recorded for the result", () => {

@@ -8,7 +8,7 @@ import { DawSocket, type DawMessage, type DawSessionState } from "@/domains/webs
 import { RecognitionService } from "@/domains/speech/RecognitionService";
 import { WhisperRecognitionService } from "@/domains/speech/WhisperRecognitionService";
 import { TtsService } from "@/domains/speech/TtsService";
-import { describeResult } from "@/domains/speech/ResultSpeech";
+import { FeedbackService, type FeedbackDelivery, type FeedbackLevel } from "@/domains/speech/FeedbackService";
 import {
   WHISPER_MODELS,
   type RecognitionEngineId,
@@ -153,7 +153,15 @@ export default function AppController() {
   const [partialTranscript, setPartialTranscript] = useState("");
   const [finalTranscript, setFinalTranscript] = useState("");
   const [typedCommand, setTypedCommand] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [errorState, setErrorState] = useState<{ message: string | null; announced: boolean }>({ message: null, announced: false });
+  const error = errorState.message;
+  const setError = (value: string | null | ((current: string | null) => string | null), announced = false) => {
+    setErrorState((current) => {
+      const message = typeof value === "function" ? value(current.message) : value;
+      if (typeof value === "function" && message === current.message) return current;
+      return { message, announced };
+    });
+  };
   const [engineUrl, setEngineUrl] = useState("ws://localhost:39031");
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>("disconnected");
   const [activity, setActivity] = useState<ActivityItem[]>([]);
@@ -163,7 +171,9 @@ export default function AppController() {
   const [midiReady, setMidiReady] = useState(false);
   const [midiNote, setMidiNote] = useState(60);
   const [learningMidi, setLearningMidi] = useState(false);
-  const [speakResponses, setSpeakResponses] = useState(true);
+  const [feedbackLevel, setFeedbackLevel] = useState<FeedbackLevel>("minimal");
+  const [feedbackDelivery, setFeedbackDelivery] = useState<FeedbackDelivery>("web-speech");
+  const [speechOutputSupported, setSpeechOutputSupported] = useState(true);
   const [sessionState, setSessionState] = useState<DawSessionState | null>(null);
   const webSpeechLanguage = recognitionEngine === "web-speech" ? language : undefined;
   const wakeServiceAvailable = recognitionInitialized && recognitionStatus !== "loading" && recognitionStatus !== "error";
@@ -185,15 +195,15 @@ export default function AppController() {
   const midiNoteRef = useRef(60);
   const startSpeakingRef = useRef<(fromWake?: boolean) => void>(() => undefined);
   const processTranscriptRef = useRef<(input: RecognitionInput) => Promise<void>>(async () => undefined);
-  const ttsRef = useRef<TtsService | null>(null);
-  const speakResponsesRef = useRef(speakResponses);
+  const feedbackRef = useRef<FeedbackService | null>(null);
+  const feedbackRegionRef = useRef<HTMLDivElement | null>(null);
+  const lastConnectionRef = useRef<ConnectionStatus>("disconnected");
   const intentByIdRef = useRef<Map<string, PendingIntent>>(new Map());
   const pendingBatchRef = useRef<PendingIntent[][]>([]);
   const pendingSnapshotRef = useRef(0);
   const workflowRunningRef = useRef(false);
   const workflowStepRef = useRef<WorkflowStep | null>(null);
   wakeEnabledRef.current = wakeEnabled;
-  speakResponsesRef.current = speakResponses;
 
   const addActivity = (label: string, kind: ActivityItem["kind"]) => {
     setActivity((items) => [makeActivity(label, kind), ...items].slice(0, 8));
@@ -227,6 +237,8 @@ export default function AppController() {
         engineUrl?: string;
         midiNote?: number;
         speakResponses?: boolean;
+        feedbackLevel?: string;
+        feedbackDelivery?: string;
         autoConnect?: boolean;
         autoListen?: boolean;
       } | null;
@@ -242,7 +254,14 @@ export default function AppController() {
       if (savedWhisperModel) setWhisperModel(savedWhisperModel.id);
       if (preferences?.engineUrl) setEngineUrl(preferences.engineUrl);
       if (typeof preferences?.midiNote === "number") setMidiNote(preferences.midiNote);
-      if (typeof preferences?.speakResponses === "boolean") setSpeakResponses(preferences.speakResponses);
+      if (preferences?.feedbackLevel === "none" || preferences?.feedbackLevel === "minimal" || preferences?.feedbackLevel === "detailed") {
+        setFeedbackLevel(preferences.feedbackLevel);
+      }
+      if (preferences?.feedbackDelivery === "off" || preferences?.feedbackDelivery === "aria" || preferences?.feedbackDelivery === "web-speech") {
+        setFeedbackDelivery(preferences.feedbackDelivery);
+      } else if (preferences?.speakResponses === false) {
+        setFeedbackDelivery("off");
+      }
       if (typeof preferences?.autoConnect === "boolean") setAutoConnect(preferences.autoConnect);
       if (typeof preferences?.autoListen === "boolean") {
         setAutoListen(preferences.autoListen);
@@ -265,25 +284,51 @@ export default function AppController() {
       whisperModel,
       engineUrl,
       midiNote,
-      speakResponses,
+      feedbackLevel,
+      feedbackDelivery,
       autoConnect,
       autoListen
     }));
-  }, [autoConnect, autoListen, engineUrl, hydrated, language, midiNote, recognitionEngine, speakResponses, wakePhrase, whisperModel, workflows]);
+  }, [autoConnect, autoListen, engineUrl, feedbackDelivery, feedbackLevel, hydrated, language, midiNote, recognitionEngine, wakePhrase, whisperModel, workflows]);
 
   useEffect(() => {
-    try {
-      const tts = new TtsService();
-      ttsRef.current = tts;
-      return () => {
-        tts.cancel();
-        if (ttsRef.current === tts) ttsRef.current = null;
-      };
-    } catch {
-      ttsRef.current = null;
-      return undefined;
-    }
+    const region = feedbackRegionRef.current;
+    if (!region) return;
+    const tts = new TtsService();
+    setSpeechOutputSupported(tts.supported);
+    const onError = (cause: Error) => console.error("Speech feedback failed:", cause);
+    tts.on("error", onError);
+    const feedback = new FeedbackService(tts, region);
+    feedbackRef.current = feedback;
+    return () => {
+      feedback.clear();
+      tts.off("error", onError);
+      if (feedbackRef.current === feedback) feedbackRef.current = null;
+    };
   }, []);
+
+  useEffect(() => {
+    feedbackRef.current?.configure(feedbackLevel, feedbackDelivery);
+  }, [feedbackLevel, feedbackDelivery]);
+
+  useEffect(() => {
+    if (errorState.message && !errorState.announced) {
+      feedbackRef.current?.emit({ type: "error", message: errorState.message });
+    }
+  }, [errorState]);
+
+  useEffect(() => {
+    const previous = lastConnectionRef.current;
+    lastConnectionRef.current = connectionStatus;
+    if (connectionStatus === previous) return;
+    if (connectionStatus === "connected") {
+      feedbackRef.current?.emit({ type: "connection", status: "connected" });
+    } else if (connectionStatus === "connecting" && previous === "connected") {
+      feedbackRef.current?.emit({ type: "connection", status: "reconnecting" });
+    } else if (connectionStatus === "disconnected" && previous !== "disconnected") {
+      feedbackRef.current?.emit({ type: "connection", status: "disconnected" });
+    }
+  }, [connectionStatus]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -364,11 +409,11 @@ export default function AppController() {
           ? ""
           : `: ${typeof message.details === "string" ? message.details : JSON.stringify(message.details)}`;
         const label = `Ableton result ${message.status}: ${message.id}${details}`;
-        if (message.status === "error") setError(label);
-        addActivity(label, message.status === "ok" ? "received" : "error");
-        if (speakResponsesRef.current) {
-          ttsRef.current?.speak(describeResult(intent, message.status, message.details));
+        if (message.status === "error") {
+          setError(label, true);
         }
+        addActivity(label, message.status === "ok" ? "received" : "error");
+        feedbackRef.current?.emit({ type: "result", intent, status: message.status, details: message.details });
         intentByIdRef.current.delete(message.id);
       } else if (message.type === "error") {
         const rejected = pendingBatchRef.current.shift() ?? [];
@@ -704,7 +749,6 @@ export default function AppController() {
       const message = "Ableton Live is disconnected. Connect and retry the command.";
       setError(message);
       addActivity(message, "error");
-      if (speakResponsesRef.current) ttsRef.current?.speak(message);
       setVoiceStatus("error");
       return;
     }
@@ -1123,7 +1167,9 @@ export default function AppController() {
           speakDisabled={!hydrated || (!isRecording && (!recognitionInitialized || recognitionStatus !== "ready" || voiceStatus === "processing"))}
           wakeEnabled={wakeEnabled}
           autoListen={autoListen}
-          speakResponses={speakResponses}
+          feedbackLevel={feedbackLevel}
+          feedbackDelivery={feedbackDelivery}
+          speechOutputSupported={speechOutputSupported}
           partialTranscript={partialTranscript}
           finalTranscript={finalTranscript}
           typedCommand={typedCommand}
@@ -1134,7 +1180,8 @@ export default function AppController() {
           onSpeak={isRecording ? stopSpeaking : () => startSpeaking()}
           onWakeEnabledChange={handleWakeEnabledChange}
           onAutoListenChange={handleAutoListenChange}
-          onSpeakResponsesChange={setSpeakResponses}
+          onFeedbackLevelChange={setFeedbackLevel}
+          onFeedbackDeliveryChange={setFeedbackDelivery}
           onTypedCommandChange={setTypedCommand}
           onTypedCommandSubmit={handleTypedCommandSubmit}
         />
@@ -1170,6 +1217,7 @@ export default function AppController() {
         />
       }
       activityFeed={<ActivityFeed activity={activity} />}
+      feedbackRegion={<div ref={feedbackRegionRef} className="visually-hidden" role="status" aria-live="polite" aria-atomic="true" />}
     />
   );
 }

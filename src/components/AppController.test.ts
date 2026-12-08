@@ -21,7 +21,7 @@ const whisper = vi.hoisted(() => ({
 const wake = vi.hoisted(() => ({
   instances: [] as Array<{ start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; wake?: () => void; error?: (error: Error) => void }>,
 }));
-const tts = vi.hoisted(() => ({ speak: vi.fn() }));
+const tts = vi.hoisted(() => ({ speak: vi.fn(), cancel: vi.fn(), supported: true }));
 const emptyState = {
   session_id: "session", entities: [], tracks: [], return_tracks: [], master: { volume: 0 }, scenes: [],
   selected_track: null, selected_device: null, selected_track_id: null, selected_device_id: null,
@@ -75,8 +75,11 @@ vi.mock("@/domains/speech/WhisperRecognitionService", () => ({
 
 vi.mock("@/domains/speech/TtsService", () => ({
   TtsService: class {
+    get supported() { return tts.supported; }
+    on() {}
+    off() {}
     speak(text: string) { tts.speak(text); }
-    cancel() {}
+    cancel() { tts.cancel(); }
   },
 }));
 
@@ -183,6 +186,8 @@ describe("AppController MIP integration", () => {
     whisper.dispose.mockClear();
     wake.instances = [];
     tts.speak.mockClear();
+    tts.cancel.mockClear();
+    tts.supported = true;
     container = document.createElement("div");
     document.body.appendChild(container);
     root = createRoot(container);
@@ -336,7 +341,7 @@ describe("AppController MIP integration", () => {
       await mount();
       const first = MockWebSocket.instances[0];
       await act(async () => first.close());
-      expect(container.querySelector('[role="alert"]')?.textContent).toContain("retrying");
+      expect(container.querySelector('.error-banner')?.textContent).toContain("retrying");
       await act(async () => vi.advanceTimersByTime(10_000));
       expect(MockWebSocket.instances).toHaveLength(2);
       const second = MockWebSocket.instances[1];
@@ -374,7 +379,7 @@ describe("AppController MIP integration", () => {
     await mount();
     const detector = wake.instances[0];
     await act(async () => { detector.wake?.(); speech.error?.(new Error("not-allowed")); speech.status?.({ state: "error" }); });
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("not-allowed");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("not-allowed");
     expect(detector.stop).toHaveBeenCalled();
     expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!).autoListen).toBe(true);
   });
@@ -385,7 +390,7 @@ describe("AppController MIP integration", () => {
     await mount();
     const detector = wake.instances[0];
     await act(async () => detector.wake?.());
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Microphone permission denied");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Microphone permission denied");
     expect(detector.stop).toHaveBeenCalled();
     expect(speech.start).toHaveBeenCalledOnce();
   });
@@ -394,7 +399,7 @@ describe("AppController MIP integration", () => {
     window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ autoListen: true }));
     speech.initialize.mockRejectedValueOnce(new Error("Speech service unavailable"));
     await mount();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Speech service unavailable");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Speech service unavailable");
     const listening = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
       .find((item) => item.closest("label")?.textContent?.includes("Listen for wake word"));
     expect(listening?.checked).toBe(false);
@@ -440,9 +445,9 @@ describe("AppController MIP integration", () => {
     });
     expect(container.textContent).toContain("Accepted 2 actions");
     expect(container.textContent).toContain('"track_name":"Bass"');
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Device not found");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Device not found");
     await act(async () => socket!.receive({ type: "error", code: "BAD_REQUEST", message: "Missing payload" }));
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("BAD_REQUEST: Missing payload");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("BAD_REQUEST: Missing payload");
   });
 
   it("does not start another capture while a completed command is being processed", async () => {
@@ -832,7 +837,7 @@ describe("AppController MIP integration", () => {
     await mount();
     const socket = await typeCommand("my command");
     expect(socket!.send).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Unrecognized intent");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Unrecognized intent");
   });
 
   it("stops on an invalid text action without dispatching later actions", async () => {
@@ -843,7 +848,7 @@ describe("AppController MIP integration", () => {
     await mount();
     const socket = await say("my command");
     expect(socket!.send).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Unrecognized intent");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Unrecognized intent");
   });
 
   it("rejects a missing MIDI output before executing preceding actions", async () => {
@@ -856,7 +861,7 @@ describe("AppController MIP integration", () => {
     await act(async () => container.querySelector<HTMLButtonElement>(".device-section .button-full")!.click());
     const socket = await say("my command");
     expect(socket!.send).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('MIDI output "Missing" not found');
+    expect(container.querySelector('.error-banner')?.textContent).toContain('MIDI output "Missing" not found');
   });
 
   it("rejects an already-disconnected MIDI output before executing preceding actions", async () => {
@@ -872,7 +877,7 @@ describe("AppController MIP integration", () => {
     await act(async () => container.querySelector<HTMLButtonElement>(".device-section .button-full")!.click());
     const socket = await typeCommand("my command");
     expect(socket!.send).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain('MIDI output "Ableton" is disconnected');
+    expect(container.querySelector('.error-banner')?.textContent).toContain('MIDI output "Ableton" is disconnected');
   });
 
   it("stops after an execution failure and reports partial execution", async () => {
@@ -889,8 +894,8 @@ describe("AppController MIP integration", () => {
       socket!.receive({ type: "state", state: emptyState });
     });
     expect(socket!.send).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Live rejected it");
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Earlier actions may have completed");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Live rejected it");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Earlier actions may have completed");
   });
 
   it("stops on a failure after earlier intents completed and can run again", async () => {
@@ -908,7 +913,7 @@ describe("AppController MIP integration", () => {
       socket!.receive({ type: "state", state: emptyState });
     });
     expect(socket!.send).toHaveBeenCalledTimes(2);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("rejected");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("rejected");
     await typeCommand("my command");
     expect(socket!.send).toHaveBeenCalledTimes(3);
     expect(workflowEnvelope(socket!).id).not.toBe(failed);
@@ -928,7 +933,7 @@ describe("AppController MIP integration", () => {
     });
     await typeCommand("my command");
     expect(socket!.send).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("still running");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("still running");
     await act(async () => socket!.receive({ type: "state", state: emptyState }));
     await typeCommand("my command");
     expect(socket!.send).toHaveBeenCalledTimes(2);
@@ -949,7 +954,7 @@ describe("AppController MIP integration", () => {
     });
     expect(socket!.readyState).toBe(MockWebSocket.CLOSED);
     expect(socket!.send).toHaveBeenCalledTimes(2);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Invalid workflow acknowledgement");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Invalid workflow acknowledgement");
   });
 
   it("rejects a changed Live session or invalid snapshot during a workflow", async () => {
@@ -964,7 +969,7 @@ describe("AppController MIP integration", () => {
     });
     expect(socket!.send).toHaveBeenCalledTimes(1);
     expect(socket!.readyState).toBe(MockWebSocket.CLOSED);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("session changed");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("session changed");
   });
 
   it("does not continue on a malformed post-result snapshot", async () => {
@@ -979,7 +984,7 @@ describe("AppController MIP integration", () => {
     });
     expect(socket!.send).toHaveBeenCalledTimes(1);
     expect(socket!.readyState).toBe(MockWebSocket.CLOSED);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Unable to synchronize");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Unable to synchronize");
   });
 
   it("rejects a malformed result instead of treating it as success", async () => {
@@ -994,7 +999,7 @@ describe("AppController MIP integration", () => {
     });
     expect(socket!.send).toHaveBeenCalledTimes(1);
     expect(socket!.readyState).toBe(MockWebSocket.CLOSED);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Invalid workflow result");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Invalid workflow result");
   });
 
   it("rejects a protocol error and allows a later command to run", async () => {
@@ -1002,7 +1007,7 @@ describe("AppController MIP integration", () => {
     await mount();
     const socket = await typeCommand("my command");
     await act(async () => socket!.receive({ type: "error", code: "BAD_REQUEST", message: "Rejected" }));
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("BAD_REQUEST: Rejected");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("BAD_REQUEST: Rejected");
     await typeCommand("stop");
     expect(socket!.send).toHaveBeenCalledTimes(2);
   });
@@ -1016,7 +1021,7 @@ describe("AppController MIP integration", () => {
     const socket = await typeCommand("my command");
     await typeCommand("set tempo to 100");
     expect(socket!.send).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("workflow is still running");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("workflow is still running");
     await completeStep(socket!);
     await completeStep(socket!);
     expect(socket!.send).toHaveBeenCalledTimes(2);
@@ -1028,7 +1033,7 @@ describe("AppController MIP integration", () => {
     const socket = await typeCommand("my command");
     await act(async () => socket!.receive({ type: "ack", ids: [], status: "accepted" }));
     expect(socket!.readyState).toBe(MockWebSocket.CLOSED);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Invalid workflow acknowledgement");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Invalid workflow acknowledgement");
   });
 
   it("stops a workflow on disconnect without dispatching remaining actions", async () => {
@@ -1040,7 +1045,7 @@ describe("AppController MIP integration", () => {
     const socket = await typeCommand("my command");
     await act(async () => socket!.close());
     expect(socket!.send).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("connection lost during workflow");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("connection lost during workflow");
   });
 
   it("reports the actual send failure and does not continue the workflow", async () => {
@@ -1052,8 +1057,8 @@ describe("AppController MIP integration", () => {
     const socket = await typeCommand("my command");
     socket!.send.mockImplementationOnce(() => { throw new Error("Send failed"); });
     await completeStep(socket!);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Send failed");
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Earlier actions may have completed");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Send failed");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Earlier actions may have completed");
   });
 
   it("stops on MIDI send errors instead of dispatching subsequent text", async () => {
@@ -1070,7 +1075,7 @@ describe("AppController MIP integration", () => {
     const socket = await typeCommand("my command");
     expect(send).toHaveBeenCalledWith([0x82, 60, 0]);
     expect(socket!.send).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("MIDI disconnected");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("MIDI disconnected");
   });
 
   it("stops if an output disconnects after MIDI preflight", async () => {
@@ -1090,7 +1095,7 @@ describe("AppController MIP integration", () => {
     await completeStep(socket!);
     expect(port.send).not.toHaveBeenCalled();
     expect(socket!.send).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("disconnected");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("disconnected");
   });
 
   it.each(["acknowledgement", "snapshot"])("times out waiting for a workflow %s", async (missing) => {
@@ -1109,7 +1114,7 @@ describe("AppController MIP integration", () => {
       await act(async () => vi.advanceTimersByTimeAsync(15000));
       expect(socket!.readyState).toBe(MockWebSocket.CLOSED);
       expect(socket!.send).toHaveBeenCalledTimes(1);
-      expect(container.querySelector('[role="alert"]')?.textContent).toContain("timed out");
+      expect(container.querySelector('.error-banner')?.textContent).toContain("timed out");
       await act(async () => vi.advanceTimersByTimeAsync(30000));
       expect(socket!.send).toHaveBeenCalledTimes(1);
     } finally {
@@ -1147,8 +1152,8 @@ describe("AppController MIP integration", () => {
       });
       await act(async () => vi.advanceTimersByTimeAsync(20000));
       expect(socket!.readyState).toBe(MockWebSocket.OPEN);
-      expect(container.querySelector('[role="alert"]')?.textContent).toContain("rejected");
-      expect(container.querySelector('[role="alert"]')?.textContent).not.toContain("timed out");
+      expect(container.querySelector('.error-banner')?.textContent).toContain("rejected");
+      expect(container.querySelector('.error-banner')?.textContent).not.toContain("timed out");
     } finally {
       vi.useRealTimers();
     }
@@ -1163,7 +1168,7 @@ describe("AppController MIP integration", () => {
       await act(async () => socket!.receive({ type: "ack", ids: [workflowEnvelope(socket!).id], status: "accepted" }));
       await act(async () => vi.advanceTimersByTimeAsync(15000));
       expect(socket!.readyState).toBe(MockWebSocket.CLOSED);
-      expect(container.querySelector('[role="alert"]')?.textContent).toContain("timed out");
+      expect(container.querySelector('.error-banner')?.textContent).toContain("timed out");
     } finally {
       vi.useRealTimers();
     }
@@ -1178,7 +1183,7 @@ describe("AppController MIP integration", () => {
     ]);
     await say("mute bass and move it below drums");
     expect(socket!.send).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Unrecognized intent");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Unrecognized intent");
   });
 
   it("reports socket send failures", async () => {
@@ -1186,7 +1191,7 @@ describe("AppController MIP integration", () => {
     const socket = await say("play");
     socket!.send.mockImplementationOnce(() => { throw new Error("Send failed"); });
     await say("stop");
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Send failed");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Send failed");
   });
 
   it("reconnects through DawSocket when the user selects Reconnect", async () => {
@@ -1229,11 +1234,13 @@ describe("AppController MIP integration", () => {
     expect(tts.speak).toHaveBeenCalledWith("Target track not found");
   });
 
-  it("stops speaking results when Speak command results is turned off", async () => {
+  it("stops speaking results when delivery is off", async () => {
     await mount();
-    const toggle = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
-      .find((input) => input.closest("label")?.textContent?.includes("Speak command results"))!;
-    await act(async () => toggle.click());
+    const delivery = container.querySelector<HTMLSelectElement>("#feedback-delivery")!;
+    await act(async () => {
+      delivery.value = "off";
+      delivery.dispatchEvent(new Event("change", { bubbles: true }));
+    });
 
     const socket = await say("play");
     await act(async () => {
@@ -1241,6 +1248,112 @@ describe("AppController MIP integration", () => {
       socket!.receive({ type: "result", id: "one", status: "ok" });
     });
     expect(tts.speak).not.toHaveBeenCalled();
+  });
+
+  it("persists independent feedback settings and migrates the old speech toggle", async () => {
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ speakResponses: false }));
+    await mount();
+    const level = container.querySelector<HTMLSelectElement>("#feedback-level")!;
+    const delivery = container.querySelector<HTMLSelectElement>("#feedback-delivery")!;
+    expect(level.value).toBe("minimal");
+    expect(delivery.value).toBe("off");
+    await act(async () => {
+      level.value = "detailed";
+      level.dispatchEvent(new Event("change", { bubbles: true }));
+      delivery.value = "aria";
+      delivery.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!))
+      .toMatchObject({ feedbackLevel: "detailed", feedbackDelivery: "aria" });
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await mount();
+    expect(container.querySelector<HTMLSelectElement>("#feedback-level")?.value).toBe("detailed");
+    expect(container.querySelector<HTMLSelectElement>("#feedback-delivery")?.value).toBe("aria");
+    expect(container.querySelector(".transcript-box")?.getAttribute("aria-live")).toBe("polite");
+    expect(container.querySelector(".activity-list")?.hasAttribute("aria-live")).not.toBe(true);
+  });
+
+  it("changes verbosity and delivery immediately without affecting command execution", async () => {
+    await mount();
+    const socket = await say("mute bass");
+    const level = container.querySelector<HTMLSelectElement>("#feedback-level")!;
+    const delivery = container.querySelector<HTMLSelectElement>("#feedback-delivery")!;
+    tts.speak.mockClear();
+    await act(async () => {
+      level.value = "detailed";
+      level.dispatchEvent(new Event("change", { bubbles: true }));
+      socket!.receive({ type: "ack", ids: ["one"], status: "accepted" });
+    });
+    await act(async () => socket!.receive({ type: "result", id: "one", status: "ok" }));
+    expect(tts.speak).toHaveBeenCalledWith("Muted bass");
+    await act(async () => {
+      delivery.value = "off";
+      delivery.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(tts.cancel).toHaveBeenCalled();
+    expect(container.querySelector(".transcript-box")?.getAttribute("aria-live")).toBe("off");
+    tts.speak.mockClear();
+    const next = await say("play");
+    await act(async () => {
+      next!.receive({ type: "ack", ids: ["two"], status: "accepted" });
+      next!.receive({ type: "result", id: "two", status: "ok" });
+    });
+    expect(tts.speak).not.toHaveBeenCalled();
+    expect(JSON.parse(next!.send.mock.calls.at(-1)![0]).payload[0].intent.action).toBe("play");
+  });
+
+  it("shows a useful message when browser speech is unavailable", async () => {
+    tts.supported = false;
+    await mount();
+    expect(container.textContent).toContain("browser's voice is unavailable");
+  });
+
+  it("announces results and errors through ARIA without browser speech or duplicate live regions", async () => {
+    await mount();
+    const socket = await say("play");
+    const delivery = container.querySelector<HTMLSelectElement>("#feedback-delivery")!;
+    await act(async () => {
+      delivery.value = "aria";
+      delivery.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    tts.speak.mockClear();
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["one"], status: "accepted" });
+      socket!.receive({ type: "result", id: "one", status: "error", details: { message: "Live rejected it" } });
+      await new Promise((resolve) => setTimeout(resolve, 70));
+    });
+    const region = container.querySelector(".visually-hidden[role=status]")!;
+    expect(region.textContent).toBe("Live rejected it");
+    expect(tts.speak).not.toHaveBeenCalled();
+    expect(container.querySelector(".error-banner")?.getAttribute("role")).toBe("group");
+    expect(container.querySelector(".topbar-status")?.hasAttribute("aria-live")).toBe(false);
+    expect(container.querySelector(".activity-list")?.hasAttribute("aria-live")).toBe(false);
+  });
+
+  it("silences error and connection feedback when level is none", async () => {
+    await mount();
+    const level = container.querySelector<HTMLSelectElement>("#feedback-level")!;
+    await act(async () => {
+      level.value = "none";
+      level.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    tts.speak.mockClear();
+    const socket = await say("play");
+    await act(async () => socket!.receive({ type: "error", code: "BAD_REQUEST", message: "Rejected" }));
+    expect(container.querySelector(".error-banner")?.textContent).toContain("Rejected");
+    expect(tts.speak).not.toHaveBeenCalled();
+    expect(container.querySelector(".visually-hidden[role=status]")?.textContent).toBe("");
+  });
+
+  it("announces a repeated command error on each attempt", async () => {
+    await mount();
+    await typeCommand("nonsense foo");
+    const first = tts.speak.mock.calls.filter(([text]) => String(text).includes("Unrecognized intent")).length;
+    await typeCommand("nonsense foo");
+    const second = tts.speak.mock.calls.filter(([text]) => String(text).includes("Unrecognized intent")).length;
+    expect(first).toBe(1);
+    expect(second).toBe(2);
   });
 
   it("stores and displays the session state pushed by the remote script", async () => {
@@ -1282,7 +1395,7 @@ describe("AppController MIP integration", () => {
     }));
     expect(container.querySelector(".topbar-status")?.textContent).toContain("connected");
     expect(container.textContent).toContain("1 track");
-    expect(container.querySelector('[role="alert"]')?.textContent ?? "").not.toContain("Unable to synchronize");
+    expect(container.querySelector('.error-banner')?.textContent ?? "").not.toContain("Unable to synchronize");
   });
 
   it("preserves the previous target across unrelated changes and target renames", async () => {
@@ -1406,18 +1519,18 @@ describe("AppController MIP integration", () => {
     await act(async () => socket!.receive({ type: "state", state }));
     await act(async () => socket!.receive({ type: "state", state: null }));
     expect(container.textContent).not.toContain("120 BPM");
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Unable to synchronize");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Unable to synchronize");
     const sent = socket!.send.mock.calls.length;
     await typeCommand("play");
     expect(socket!.send).toHaveBeenCalledTimes(sent);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Unable to synchronize");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Unable to synchronize");
     await act(async () => socket!.receive({ type: "state", state }));
     expect(container.textContent).toContain("120 BPM");
-    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(container.querySelector('.error-banner')).toBeNull();
     await act(async () => socket!.receiveRaw("{"));
     await typeCommand("play");
     expect(socket!.send).toHaveBeenCalledTimes(sent);
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Unable to synchronize");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Unable to synchronize");
   });
 
   it("rejects commands until a valid initial snapshot arrives and after reconnect", async () => {
@@ -1426,13 +1539,13 @@ describe("AppController MIP integration", () => {
     const socket = MockWebSocket.instances.at(-1)!;
     await act(async () => socket.open(false));
     expect(socket.send).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("fresh Ableton session snapshot");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("fresh Ableton session snapshot");
     await typeCommand("stop");
     expect(socket.send).not.toHaveBeenCalled();
     await act(async () => socket.receive({ type: "state", state: { tracks: [] } }));
     await typeCommand("play");
     expect(socket.send).not.toHaveBeenCalled();
-    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Unable to synchronize");
+    expect(container.querySelector('.error-banner')?.textContent).toContain("Unable to synchronize");
     await act(async () => socket.receive({ type: "state", state: emptyState }));
     await typeCommand("play");
     expect(socket.send).toHaveBeenCalledTimes(1);

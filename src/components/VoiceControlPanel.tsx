@@ -1,4 +1,5 @@
 import { WHISPER_MODELS, type RecognitionEngineId, type WhisperModelId } from "@/domains/speech/SpeechRecognitionEngine";
+import type { FeedbackDelivery, FeedbackLevel } from "@/domains/speech/FeedbackService";
 
 export type VoiceStatus = "idle" | "preparing" | "wake" | "recording" | "processing" | "error";
 export type WakePhrase = "bumblebee" | "computer" | "jarvis";
@@ -15,7 +16,9 @@ type Props = {
   speakDisabled: boolean;
   wakeEnabled: boolean;
   autoListen: boolean;
-  speakResponses: boolean;
+  feedbackLevel: FeedbackLevel;
+  feedbackDelivery: FeedbackDelivery;
+  speechOutputSupported: boolean;
   partialTranscript: string;
   finalTranscript: string;
   typedCommand: string;
@@ -26,7 +29,8 @@ type Props = {
   onSpeak: () => void;
   onWakeEnabledChange: (value: boolean) => void;
   onAutoListenChange: (value: boolean) => void;
-  onSpeakResponsesChange: (value: boolean) => void;
+  onFeedbackLevelChange: (value: FeedbackLevel) => void;
+  onFeedbackDeliveryChange: (value: FeedbackDelivery) => void;
   onTypedCommandChange: (value: string) => void;
   onTypedCommandSubmit: () => void;
 };
@@ -34,11 +38,12 @@ type Props = {
 export default function VoiceControlPanel({
   wakePhrase, language, recognitionEngine, whisperModel, recognitionStatusLabel,
   voiceStatus, voiceStatusLabel, isRecording, speakDisabled, wakeEnabled, autoListen,
-  speakResponses, partialTranscript, finalTranscript, typedCommand, onWakePhraseChange,
+  feedbackLevel, feedbackDelivery, speechOutputSupported, partialTranscript, finalTranscript, typedCommand, onWakePhraseChange,
   onLanguageChange, onRecognitionEngineChange, onWhisperModelChange, onSpeak,
-  onWakeEnabledChange, onAutoListenChange, onSpeakResponsesChange, onTypedCommandChange,
+  onWakeEnabledChange, onAutoListenChange, onFeedbackLevelChange, onFeedbackDeliveryChange, onTypedCommandChange,
   onTypedCommandSubmit
 }: Props) {
+  const liveInput = feedbackLevel !== "none" && feedbackDelivery === "aria";
   return (
     <section className="control-section voice-section" aria-labelledby="voice-heading">
       <div className="section-title-row">
@@ -75,7 +80,7 @@ export default function VoiceControlPanel({
           </select>
         </>
       )}
-      <p className="quiet-copy" role="status">{recognitionStatusLabel}</p>
+      <p className="quiet-copy" role="status" aria-live={liveInput ? "polite" : "off"}>{recognitionStatusLabel}</p>
 
       <button
         className={`speak-button ${isRecording ? "speak-button-active" : ""}`}
@@ -88,7 +93,7 @@ export default function VoiceControlPanel({
         <span className="speak-button-core" aria-hidden="true">{isRecording ? "■" : "●"}</span>
         <span>{isRecording ? "Stop capture" : "Press to speak"}</span>
       </button>
-      <p className="voice-status" role="status">{voiceStatusLabel}</p>
+      <p className="voice-status" role="status" aria-live={liveInput ? "polite" : "off"}>{voiceStatusLabel}</p>
       <label className="toggle-label wake-toggle">
         <input type="checkbox" checked={wakeEnabled} onChange={(event) => onWakeEnabledChange(event.target.checked)} />
         <span>Listen for wake word</span>
@@ -97,11 +102,23 @@ export default function VoiceControlPanel({
         <input type="checkbox" checked={autoListen} onChange={(event) => onAutoListenChange(event.target.checked)} />
         <span>Automatically enable wake-word listening on startup</span>
       </label>
-      <label className="toggle-label speak-toggle">
-        <input type="checkbox" checked={speakResponses} onChange={(event) => onSpeakResponsesChange(event.target.checked)} />
-        <span>Speak command results</span>
-      </label>
-      <div className="transcript-box" aria-live="polite" aria-atomic="false">
+      <label className="field-label" htmlFor="feedback-level">Feedback level</label>
+      <select id="feedback-level" value={feedbackLevel} onChange={(event) => onFeedbackLevelChange(event.target.value as FeedbackLevel)}>
+        <option value="none">None</option>
+        <option value="minimal">Minimal</option>
+        <option value="detailed">Detailed</option>
+      </select>
+      <label className="field-label" htmlFor="feedback-delivery">Feedback delivery</label>
+      <select id="feedback-delivery" value={feedbackDelivery} onChange={(event) => onFeedbackDeliveryChange(event.target.value as FeedbackDelivery)} aria-describedby="feedback-delivery-help">
+        <option value="off">Off</option>
+        <option value="aria">ARIA only (screen reader)</option>
+        <option value="web-speech">Web Speech only (browser voice)</option>
+      </select>
+      <p id="feedback-delivery-help" className="quiet-copy">Off disables both. ARIA uses your screen reader; it may not speak when the browser is in the background. Web Speech uses the browser&apos;s built-in voice.</p>
+      {feedbackDelivery === "web-speech" && !speechOutputSupported && (
+        <p className="quiet-copy">The browser&apos;s voice is unavailable. Choose a screen reader or another browser for feedback.</p>
+      )}
+      <div className="transcript-box" aria-live={liveInput ? "polite" : "off"} aria-atomic="false">
         <span className="eyebrow">TRANSCRIPT</span>
         <p>{partialTranscript || finalTranscript || "Spoken commands appear here."}</p>
       </div>

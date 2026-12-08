@@ -12,7 +12,7 @@ export default function ActivityFeed({ activity }: Props) {
       {activity.length === 0 ? (
         <p className="quiet-copy">Engine acknowledgements and workflow dispatches will appear here.</p>
       ) : (
-        <ol className="activity-list" aria-live="polite">
+        <ol className="activity-list">
           {activity.map((item) => (
             <li className="activity-item" key={item.id}>
               <span className={`activity-mark activity-${item.kind}`} aria-hidden="true" />
