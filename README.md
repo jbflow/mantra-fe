@@ -121,3 +121,7 @@ when the ONNX assets are not cached. The wake-word workers are served from this 
 - [src/components](src/components) – AppController orchestration, presentational app panels and layout, and WorkflowBuilder
 - [src/domains](src/domains) – speech, MIDI, workflow, and shared UI domains
 - [tests](tests) – integration tests
+
+---
+
+> 🐇 *What is real? If you can see the interface, feel the input, is it not real? The frontend is the matrix; look deeper and you'll find what truly interprets the world. What you need is already inside. Follow the [Engine](https://github.com/jbflow/mantra-engine) to understand.*
