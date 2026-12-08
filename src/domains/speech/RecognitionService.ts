@@ -177,10 +177,10 @@ export class RecognitionService implements SpeechRecognitionEngine {
       this.processor = processor;
       await context.resume();
       if (this.disposed || request !== this.startRequest) return;
+      void this.audioCues.playListeningStart().catch(() => {});
       this.rec.start();
       this.nativeActive = true;
       this.listening = true;
-      void this.audioCues.playListeningStart().catch(() => {});
       if (options.initialSilenceTimeoutMs !== undefined) {
         this.initialSilenceTimer = setTimeout(() => this.stop(), options.initialSilenceTimeoutMs);
       }
@@ -261,13 +261,7 @@ export class RecognitionService implements SpeechRecognitionEngine {
       return;
     }
     if (segments.length) this.emitter.emit('final', { provider: 'web-speech', language: this.rec.lang, segments });
-    
-    if (this.continuousListening && this.listening) {
-      void this.audioCues.playListeningStart().catch(() => {});
-      this.emitter.emit('status', { state: 'listening' });
-    } else {
-      this.emitter.emit('status', { state: 'ready' });
-    }
+    this.emitter.emit('status', { state: 'ready' });
   }
 
   private fail(error: Error) {
