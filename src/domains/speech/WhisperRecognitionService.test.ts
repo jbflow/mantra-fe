@@ -110,6 +110,49 @@ describe('WhisperRecognitionService', () => {
     await expect(service.initialize()).rejects.toThrow('Model download failed');
   });
 
+  it('returns to ready for a silent wake capture or an empty transcription', async () => {
+    vi.useFakeTimers();
+    const processor = {
+      onaudioprocess: null as ((event: AudioProcessingEvent) => void) | null,
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    };
+    const fakeNavigator = Object.create(navigator) as Navigator;
+    Object.defineProperty(fakeNavigator, 'mediaDevices', {
+      value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })) },
+    });
+    vi.stubGlobal('navigator', fakeNavigator);
+    vi.stubGlobal('AudioContext', class {
+      sampleRate = 16000;
+      destination = {};
+      createMediaStreamSource = () => ({ connect: vi.fn() });
+      createScriptProcessor = () => processor;
+      close = vi.fn(async () => undefined);
+    });
+    pipelineMock.mockResolvedValue(async () => ({ text: '' }));
+    const service = new WhisperRecognitionService({ model: 'Xenova/whisper-small.en' });
+    const status = vi.fn();
+    const final = vi.fn();
+    const error = vi.fn();
+    service.on('status', status);
+    service.on('final', final);
+    service.on('error', error);
+    await service.initialize();
+    await service.start({ initialSilenceTimeoutMs: 8000 });
+    await vi.advanceTimersByTimeAsync(8000);
+    expect(status).toHaveBeenLastCalledWith({ state: 'ready' });
+    await service.start({ initialSilenceTimeoutMs: 8000 });
+    processor.onaudioprocess?.({
+      inputBuffer: { getChannelData: () => new Float32Array(16000).fill(0.1) },
+    } as unknown as AudioProcessingEvent);
+    service.stop();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(status).toHaveBeenLastCalledWith({ state: 'ready' });
+    expect(final).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    service.dispose();
+  });
+
   it('emits partial transcripts while listening and a final transcript after silence', async () => {
     vi.useFakeTimers();
     const processor = {

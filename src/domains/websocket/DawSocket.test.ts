@@ -114,4 +114,25 @@ describe("DawSocket (minimal)", () => {
     expect(newWs.url).not.toBe(firstUrl);
     newWs!.$open();
   });
+
+  it("shares connection attempts, reports failure and continues retrying until Live returns", async () => {
+    vi.useFakeTimers();
+    const pending = socket.connect();
+    expect(socket.connect()).toBe(pending);
+    expect(MockWebSocket.instances).toHaveLength(1);
+    wsMock.$close();
+    await expect(pending).rejects.toThrow("retrying");
+    const retry = socket.connect();
+    expect(MockWebSocket.instances).toHaveLength(1);
+    vi.advanceTimersByTime(10_000);
+    const next = MockWebSocket.instances[1];
+    next.$open();
+    await retry;
+    await socket.connect();
+    expect(MockWebSocket.instances).toHaveLength(2);
+    next.$close();
+    vi.advanceTimersByTime(10_000);
+    expect(MockWebSocket.instances).toHaveLength(3);
+    MockWebSocket.instances[2].$open();
+  });
 });

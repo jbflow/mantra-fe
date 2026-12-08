@@ -30,12 +30,13 @@ import {
 import WorkflowBuilder from "@/components/WorkflowBuilder";
 
 type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
-type VoiceStatus = "idle" | "wake" | "recording" | "processing" | "error";
+type VoiceStatus = "idle" | "preparing" | "wake" | "recording" | "processing" | "error";
 type WakePhrase = "bumblebee" | "computer" | "jarvis";
 type ActivityItem = { id: string; label: string; time: string; kind: "sent" | "received" | "error" | "midi" };
 
 const WAKE_PHRASES: WakePhrase[] = ["bumblebee", "computer", "jarvis"];
 const PREFERENCES_STORAGE_KEY = "mantra-fe-preferences";
+const WAKE_COMMAND_TIMEOUT_MS = 8000;
 
 const getStorage = () => {
   if (typeof window === "undefined" || !window.localStorage) {
@@ -127,9 +128,12 @@ export default function AppController() {
   const [recognitionEngine, setRecognitionEngine] = useState<RecognitionEngineId>("web-speech");
   const [whisperModel, setWhisperModel] = useState<WhisperModelId>(WHISPER_MODELS[0].id);
   const [recognitionStatus, setRecognitionStatus] = useState<RecognitionState>("ready");
+  const [recognitionInitialized, setRecognitionInitialized] = useState(false);
   const [modelProgress, setModelProgress] = useState(0);
   const [recognitionDevice, setRecognitionDevice] = useState("");
   const [wakeEnabled, setWakeEnabled] = useState(false);
+  const [autoListen, setAutoListen] = useState(false);
+  const [autoConnect, setAutoConnect] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>("idle");
   const [isRecording, setIsRecording] = useState(false);
   const [partialTranscript, setPartialTranscript] = useState("");
@@ -148,6 +152,7 @@ export default function AppController() {
   const [speakResponses, setSpeakResponses] = useState(true);
   const [sessionState, setSessionState] = useState<DawSessionState | null>(null);
   const webSpeechLanguage = recognitionEngine === "web-speech" ? language : undefined;
+  const wakeServiceAvailable = recognitionInitialized && recognitionStatus !== "loading" && recognitionStatus !== "error";
 
   const dawSocketRef = useRef<DawSocket | null>(null);
   const engineRef = useRef<MantraEngine | null>(null);
@@ -164,7 +169,7 @@ export default function AppController() {
   const midiRouterRef = useRef<MidiRouter | null>(null);
   const learningMidiRef = useRef(false);
   const midiNoteRef = useRef(60);
-  const startSpeakingRef = useRef<() => void>(() => undefined);
+  const startSpeakingRef = useRef<(fromWake?: boolean) => void>(() => undefined);
   const processTranscriptRef = useRef<(input: RecognitionInput) => Promise<void>>(async () => undefined);
   const ttsRef = useRef<TtsService | null>(null);
   const speakResponsesRef = useRef(speakResponses);
@@ -202,6 +207,8 @@ export default function AppController() {
         engineUrl?: string;
         midiNote?: number;
         speakResponses?: boolean;
+        autoConnect?: boolean;
+        autoListen?: boolean;
       } | null;
       if (preferences?.wakePhrase && WAKE_PHRASES.includes(preferences.wakePhrase)) {
         setWakePhrase(preferences.wakePhrase);
@@ -216,6 +223,11 @@ export default function AppController() {
       if (preferences?.engineUrl) setEngineUrl(preferences.engineUrl);
       if (typeof preferences?.midiNote === "number") setMidiNote(preferences.midiNote);
       if (typeof preferences?.speakResponses === "boolean") setSpeakResponses(preferences.speakResponses);
+      if (typeof preferences?.autoConnect === "boolean") setAutoConnect(preferences.autoConnect);
+      if (typeof preferences?.autoListen === "boolean") {
+        setAutoListen(preferences.autoListen);
+        setWakeEnabled(preferences.autoListen);
+      }
     } catch {
       storage.removeItem(PREFERENCES_STORAGE_KEY);
     }
@@ -233,9 +245,11 @@ export default function AppController() {
       whisperModel,
       engineUrl,
       midiNote,
-      speakResponses
+      speakResponses,
+      autoConnect,
+      autoListen
     }));
-  }, [engineUrl, hydrated, language, midiNote, recognitionEngine, speakResponses, wakePhrase, whisperModel, workflows]);
+  }, [autoConnect, autoListen, engineUrl, hydrated, language, midiNote, recognitionEngine, speakResponses, wakePhrase, whisperModel, workflows]);
 
   useEffect(() => {
     try {
@@ -252,6 +266,7 @@ export default function AppController() {
   }, []);
 
   useEffect(() => {
+    if (!hydrated) return;
     invalidateSession();
     let endpoint: URL;
     try {
@@ -348,7 +363,7 @@ export default function AppController() {
       if (dawSocketRef.current === socket) dawSocketRef.current = null;
       connectPromiseRef.current = null;
     };
-  }, [engineUrl]);
+  }, [engineUrl, hydrated]);
 
   const ensureDawConnected = async (): Promise<boolean> => {
     const socket = dawSocketRef.current;
@@ -363,13 +378,13 @@ export default function AppController() {
     setError(null);
     const pending = socket.connect()
       .then(() => {
-        if (dawSocketRef.current !== socket) return false;
+        if (dawSocketRef.current !== socket || connectPromiseRef.current !== pending) return false;
         setConnectionStatus(sessionStateRef.current ? "connected" : "connecting");
         setError(null);
         return true;
       })
       .catch((cause: unknown) => {
-        if (dawSocketRef.current !== socket) return false;
+        if (dawSocketRef.current !== socket || connectPromiseRef.current !== pending) return false;
         const message = cause instanceof Error ? cause.message : "Unable to connect to Ableton";
         setConnectionStatus("error");
         setError(message);
@@ -377,16 +392,24 @@ export default function AppController() {
         return false;
       })
       .finally(() => {
-        if (dawSocketRef.current === socket) connectPromiseRef.current = null;
+        if (connectPromiseRef.current === pending) connectPromiseRef.current = null;
       });
     connectPromiseRef.current = pending;
     return pending;
   };
 
+  useEffect(() => {
+    if (hydrated && autoConnect) void ensureDawConnected();
+    // The socket is recreated only when the endpoint changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hydrated, autoConnect, engineUrl]);
+
   const runTextAction = (socket: DawSocket, text: string, parsed?: ParseResult) => {
     if (!text.trim()) return false;
     if (!socket.isOpen() || !sessionStateRef.current) {
-      const message = snapshotFailedRef.current
+      const message = !socket.isOpen()
+        ? "Ableton Live is disconnected. Connect and retry the command."
+        : snapshotFailedRef.current
         ? "Unable to synchronize Ableton session state."
         : "Waiting for a fresh Ableton session snapshot. Please retry the command.";
       setError(message);
@@ -468,6 +491,10 @@ export default function AppController() {
     const connected = await ensureDawConnected();
     const socket = dawSocketRef.current;
     if (!connected || !socket) {
+      const message = "Ableton Live is disconnected. Connect and retry the command.";
+      setError(message);
+      addActivity(message, "error");
+      if (speakResponsesRef.current) ttsRef.current?.speak(message);
       setVoiceStatus("error");
       return;
     }
@@ -496,11 +523,11 @@ export default function AppController() {
     } else {
       runTextAction(socket, transcript, result);
     }
-    setVoiceStatus(wakeEnabled ? "wake" : "idle");
+    setVoiceStatus(wakeEnabledRef.current ? "wake" : "idle");
   };
   processTranscriptRef.current = handleTranscript;
 
-  const startSpeaking = () => {
+  const startSpeaking = (fromWake = false) => {
     if (capturePendingRef.current || processingSpeechRef.current) return;
     const recognition = recognitionRef.current;
     if (!recognition) {
@@ -508,18 +535,21 @@ export default function AppController() {
       setVoiceStatus("error");
       return;
     }
-    if (recognitionStatus !== "ready") return;
+    if (!recognitionInitialized || recognitionStatus !== "ready") return;
     capturePendingRef.current = true;
     wakeRef.current?.stop();
     setError(null);
+    setPartialTranscript("");
     setVoiceStatus("recording");
     setIsRecording(true);
-    void recognition.start().catch((cause: unknown) => {
+    void recognition.start(fromWake ? { initialSilenceTimeoutMs: WAKE_COMMAND_TIMEOUT_MS } : undefined).catch((cause: unknown) => {
+      if (recognitionRef.current !== recognition) return;
       capturePendingRef.current = false;
       const message = cause instanceof Error ? cause.message : "Could not start speech recognition";
       setError(message);
       setVoiceStatus("error");
       setIsRecording(false);
+      setWakeEnabled(false);
     });
   };
   startSpeakingRef.current = startSpeaking;
@@ -531,6 +561,7 @@ export default function AppController() {
 
   useEffect(() => {
     if (!hydrated) return;
+    setRecognitionInitialized(false);
     let recognition: SpeechRecognitionEngine;
     try {
       recognition = recognitionEngine === "whisper"
@@ -541,6 +572,7 @@ export default function AppController() {
       setError(message);
       setRecognitionStatus("error");
       setVoiceStatus("error");
+      setWakeEnabled(false);
       return;
     }
 
@@ -554,7 +586,7 @@ export default function AppController() {
         processingSpeechRef.current = false;
         if (wakeEnabledRef.current) {
           wakeRef.current?.start();
-          setVoiceStatus("wake");
+          setVoiceStatus("preparing");
         } else {
           setVoiceStatus("idle");
         }
@@ -565,15 +597,17 @@ export default function AppController() {
       setError(cause.message);
       setVoiceStatus("error");
       setIsRecording(false);
+      setWakeEnabled(false);
     };
     const onRecognitionStatus = (status: { state: RecognitionState; progress?: number; device?: string }) => {
       setRecognitionStatus(status.state);
       if (status.state === "ready" && capturePendingRef.current) {
         capturePendingRef.current = false;
         setIsRecording(false);
-        if (wakeEnabledRef.current) {
+        setPartialTranscript("");
+        if (wakeEnabledRef.current && !processingSpeechRef.current) {
           wakeRef.current?.start();
-          setVoiceStatus("wake");
+          setVoiceStatus("preparing");
         } else {
           setVoiceStatus("idle");
         }
@@ -588,12 +622,15 @@ export default function AppController() {
     recognition.on("status", onRecognitionStatus);
     recognitionRef.current = recognition;
     let cancelled = false;
-    void recognition.initialize().catch((cause: unknown) => {
+    void recognition.initialize().then(() => {
+      if (!cancelled) setRecognitionInitialized(true);
+    }).catch((cause: unknown) => {
       if (cancelled) return;
       const message = cause instanceof Error ? cause.message : "Could not initialize speech recognition";
       setError(message);
       setRecognitionStatus("error");
       setVoiceStatus("error");
+      setWakeEnabled(false);
     });
 
     return () => {
@@ -615,24 +652,32 @@ export default function AppController() {
       return;
     }
 
+    if (!wakeServiceAvailable || !recognitionRef.current) return;
     const wake = new WakeWordDetector({ hotword: wakePhrase });
-    const onWake = () => startSpeakingRef.current();
-    const onWakeError = (cause: Error) => setError(cause.message);
+    const onWake = () => startSpeakingRef.current(true);
+    const onWakeReady = () => setVoiceStatus("wake");
+    const onWakeError = (cause: Error) => {
+      setError(cause.message);
+      setVoiceStatus("error");
+      setWakeEnabled(false);
+    };
     wake.on("wake", onWake);
+    wake.on("ready", onWakeReady);
     wake.on("error", onWakeError);
     wakeRef.current = wake;
     if (!capturePendingRef.current && !processingSpeechRef.current) {
       wake.start();
-      setVoiceStatus("wake");
+      setVoiceStatus("preparing");
     }
 
     return () => {
       wake.off("wake", onWake);
+      wake.off("ready", onWakeReady);
       wake.off("error", onWakeError);
       wake.stop();
       if (wakeRef.current === wake) wakeRef.current = null;
     };
-  }, [wakeEnabled, wakePhrase]);
+  }, [wakeEnabled, wakePhrase, wakeServiceAvailable]);
 
   useEffect(() => () => {
     midiRouterRef.current?.detachInput();
@@ -752,8 +797,18 @@ export default function AppController() {
     await ensureDawConnected();
   };
 
+  const handleManualDisconnect = () => {
+    connectPromiseRef.current = null;
+    dawSocketRef.current?.disconnect();
+    invalidateSession();
+    setConnectionStatus("disconnected");
+    setError(null);
+  };
+
   const voiceStatusLabel = voiceStatus === "wake"
     ? `Wake word: ${wakePhrase}`
+    : voiceStatus === "preparing"
+      ? "Preparing wake-word listening"
     : voiceStatus === "recording"
       ? "Listening for a command"
       : voiceStatus === "processing"
@@ -807,6 +862,11 @@ export default function AppController() {
           <button className="button button-dark" type="button" onClick={handleManualConnect} disabled={connectionStatus === "connecting"}>
             {connectionStatus === "connecting" ? "Connecting…" : connectionStatus === "connected" ? "Reconnect" : "Connect"}
           </button>
+          <button className="button button-secondary" type="button" onClick={handleManualDisconnect} disabled={connectionStatus === "disconnected"}>Disconnect</button>
+          <label className="toggle-label">
+            <input type="checkbox" checked={autoConnect} onChange={(event) => setAutoConnect(event.target.checked)} />
+            <span>Auto-connect to Ableton Live on startup</span>
+          </label>
         </div>
       </header>
 
@@ -882,16 +942,26 @@ export default function AppController() {
               type="button"
               aria-label={isRecording ? "Stop speaking" : "Press to speak"}
               aria-pressed={isRecording}
-              onClick={isRecording ? stopSpeaking : startSpeaking}
-              disabled={!hydrated || (!isRecording && (recognitionStatus !== "ready" || voiceStatus === "processing"))}
+              onClick={isRecording ? stopSpeaking : () => startSpeaking()}
+              disabled={!hydrated || (!isRecording && (!recognitionInitialized || recognitionStatus !== "ready" || voiceStatus === "processing"))}
             >
               <span className="speak-button-core" aria-hidden="true">{isRecording ? "■" : "●"}</span>
               <span>{isRecording ? "Stop capture" : "Press to speak"}</span>
             </button>
             <p className="voice-status" role="status">{voiceStatusLabel}</p>
             <label className="toggle-label wake-toggle">
-              <input type="checkbox" checked={wakeEnabled} onChange={(event) => setWakeEnabled(event.target.checked)} />
+              <input type="checkbox" checked={wakeEnabled} onChange={(event) => {
+                setWakeEnabled(event.target.checked);
+                if (!event.target.checked && !capturePendingRef.current && !processingSpeechRef.current) setVoiceStatus("idle");
+              }} />
               <span>Listen for wake word</span>
+            </label>
+            <label className="toggle-label">
+              <input type="checkbox" checked={autoListen} onChange={(event) => {
+                setAutoListen(event.target.checked);
+                if (event.target.checked) setWakeEnabled(true);
+              }} />
+              <span>Automatically enable wake-word listening on startup</span>
             </label>
             <label className="toggle-label speak-toggle">
               <input

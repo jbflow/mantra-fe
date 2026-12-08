@@ -1,4 +1,4 @@
-import { act, createElement } from "react";
+import { act, createElement, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AppController from "./AppController";
@@ -6,7 +6,13 @@ import type { RecognitionInput } from "mantra-engine";
 
 const speech = vi.hoisted(() => ({
   final: undefined as ((input: RecognitionInput) => void) | undefined,
-  start: vi.fn(async () => undefined),
+  status: undefined as ((status: { state: "ready" | "listening" | "error" }) => void) | undefined,
+  error: undefined as ((error: Error) => void) | undefined,
+  initialize: vi.fn(async () => undefined),
+  start: vi.fn(async (_options?: { initialSilenceTimeoutMs?: number }) => undefined),
+}));
+const wake = vi.hoisted(() => ({
+  instances: [] as Array<{ start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; wake?: () => void; error?: (error: Error) => void }>,
 }));
 const tts = vi.hoisted(() => ({ speak: vi.fn() }));
 const emptyState = {
@@ -18,14 +24,34 @@ const emptyState = {
 
 vi.mock("@/domains/speech/RecognitionService", () => ({
   RecognitionService: class {
-    on(event: string, handler: (input: RecognitionInput) => void) {
+    on(event: string, handler: (input: RecognitionInput | { state: "ready" | "listening" | "error" } | Error) => void) {
       if (event === "final") speech.final = handler;
+      if (event === "status") speech.status = handler;
+      if (event === "error") speech.error = handler;
     }
     off() {}
-    initialize() { return Promise.resolve(); }
-    start() { return speech.start(); }
+    initialize() { return speech.initialize(); }
+    start(options?: { initialSilenceTimeoutMs?: number }) { return speech.start(options); }
     stop() {}
     dispose() {}
+  },
+}));
+
+vi.mock("@/domains/speech/WakeWordDetector", () => ({
+  WakeWordDetector: class {
+    start = vi.fn();
+    stop = vi.fn();
+    wake?: () => void;
+    error?: (error: Error) => void;
+    constructor() { wake.instances.push(this); }
+    on(event: string, handler: () => void) {
+      if (event === "wake") this.wake = handler;
+      if (event === "error") this.error = handler;
+    }
+    off(event: string) {
+      if (event === "wake") this.wake = undefined;
+      if (event === "error") this.error = undefined;
+    }
   },
 }));
 
@@ -132,7 +158,12 @@ describe("AppController MIP integration", () => {
     });
     MockWebSocket.instances = [];
     speech.final = undefined;
+    speech.status = undefined;
+    speech.error = undefined;
     speech.start.mockClear();
+    speech.initialize.mockReset();
+    speech.initialize.mockResolvedValue(undefined);
+    wake.instances = [];
     tts.speak.mockClear();
     container = document.createElement("div");
     document.body.appendChild(container);
@@ -148,6 +179,122 @@ describe("AppController MIP integration", () => {
   async function mount() {
     await act(async () => root.render(createElement(AppController)));
   }
+
+  async function toggle(label: string) {
+    const input = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+      .find((item) => item.closest("label")?.textContent?.includes(label))!;
+    await act(async () => input.click());
+    return input;
+  }
+
+  it("restores independent startup preferences and respects manual overrides", async () => {
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ autoConnect: true, autoListen: true }));
+    await act(async () => root.render(createElement(StrictMode, null, createElement(AppController))));
+    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(wake.instances).toHaveLength(1);
+    const detector = wake.instances[0];
+    expect(detector.start).toHaveBeenCalledOnce();
+    await act(async () => MockWebSocket.instances[0].open(false));
+    expect(container.querySelector(".topbar-status")?.textContent).toContain("connecting");
+    await act(async () => MockWebSocket.instances[0].receive({ type: "state", state: emptyState }));
+    expect(container.querySelector(".topbar-status")?.textContent).toContain("connected");
+    await toggle("Listen for wake word");
+    expect(detector.stop).toHaveBeenCalled();
+    await act(async () => container.querySelectorAll<HTMLButtonElement>(".endpoint-control button")[1].click());
+    expect(container.querySelector(".topbar-status")?.textContent).toContain("disconnected");
+    expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!)).toMatchObject({ autoConnect: true, autoListen: true });
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await mount();
+    expect(MockWebSocket.instances).toHaveLength(2);
+    expect(wake.instances).toHaveLength(2);
+  });
+
+  it("saves either automatic preference independently", async () => {
+    await mount();
+    expect(MockWebSocket.instances).toHaveLength(0);
+    expect(wake.instances).toHaveLength(0);
+    await toggle("Automatically enable wake-word");
+    expect(wake.instances).toHaveLength(1);
+    expect(MockWebSocket.instances).toHaveLength(0);
+    await toggle("Auto-connect to Ableton");
+    expect(MockWebSocket.instances).toHaveLength(1);
+    expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!)).toMatchObject({ autoConnect: true, autoListen: true });
+    await toggle("Automatically enable wake-word");
+    expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!)).toMatchObject({ autoConnect: true, autoListen: false });
+  });
+
+  it("retries an unavailable Live connection and waits for a new snapshot", async () => {
+    vi.useFakeTimers();
+    try {
+      window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ autoConnect: true }));
+      await mount();
+      const first = MockWebSocket.instances[0];
+      await act(async () => first.close());
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain("retrying");
+      await act(async () => vi.advanceTimersByTime(10_000));
+      expect(MockWebSocket.instances).toHaveLength(2);
+      const second = MockWebSocket.instances[1];
+      await act(async () => second.open(false));
+      expect(container.querySelector(".topbar-status")?.textContent).toContain("connecting");
+      await act(async () => second.receive({ type: "state", state: emptyState }));
+      expect(container.querySelector(".topbar-status")?.textContent).toContain("connected");
+      await act(async () => second.close());
+      await act(async () => vi.advanceTimersByTime(10_000));
+      expect(MockWebSocket.instances).toHaveLength(3);
+      await act(async () => MockWebSocket.instances[2].open());
+      expect(container.querySelector(".topbar-status")?.textContent).toContain("connected");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("recovers empty wake captures without duplicate recognition sessions", async () => {
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ autoListen: true }));
+    await mount();
+    const detector = wake.instances[0];
+    await act(async () => { detector.wake?.(); detector.wake?.(); });
+    expect(speech.start).toHaveBeenCalledOnce();
+    expect(speech.start).toHaveBeenCalledWith({ initialSilenceTimeoutMs: 8000 });
+    await act(async () => speech.status?.({ state: "ready" }));
+    expect(detector.start).toHaveBeenCalledTimes(2);
+    expect(container.textContent).not.toContain("needs attention");
+    await act(async () => detector.wake?.());
+    expect(speech.start).toHaveBeenCalledTimes(2);
+    expect(MockWebSocket.instances).toHaveLength(0);
+  });
+
+  it("stops automatic listening and reports recognition or microphone errors", async () => {
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ autoListen: true }));
+    await mount();
+    const detector = wake.instances[0];
+    await act(async () => { detector.wake?.(); speech.error?.(new Error("not-allowed")); speech.status?.({ state: "error" }); });
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("not-allowed");
+    expect(detector.stop).toHaveBeenCalled();
+    expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!).autoListen).toBe(true);
+  });
+
+  it("reports a denied microphone request without retrying wake capture", async () => {
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ autoListen: true }));
+    speech.start.mockRejectedValueOnce(new Error("Microphone permission denied"));
+    await mount();
+    const detector = wake.instances[0];
+    await act(async () => detector.wake?.());
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Microphone permission denied");
+    expect(detector.stop).toHaveBeenCalled();
+    expect(speech.start).toHaveBeenCalledOnce();
+  });
+
+  it("reports an unavailable recognition service and stops wake listening", async () => {
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ autoListen: true }));
+    speech.initialize.mockRejectedValueOnce(new Error("Speech service unavailable"));
+    await mount();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Speech service unavailable");
+    const listening = Array.from(container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'))
+      .find((item) => item.closest("label")?.textContent?.includes("Listen for wake word"));
+    expect(listening?.checked).toBe(false);
+    expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!).autoListen).toBe(true);
+  });
 
   async function say(text: string) {
     await act(async () => speech.final?.({ provider: "web-speech", segments: [{ transcript: text }] }));

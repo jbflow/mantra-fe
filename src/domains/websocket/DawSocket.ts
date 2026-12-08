@@ -125,6 +125,7 @@ export class DawSocket {
       if (this.ws !== ws) return;
       console.warn(`[WS] disconnected (${e.code})`);
       this.ws = undefined;
+      this.rejectPendingConnection(new Error("Unable to connect to Ableton Live; retrying."));
       this.emitter.emit("disconnected", { code: e.code, reason: e.reason });
       if (!this.stopped) this.rotatePortAndRetry();
     };

@@ -1,7 +1,80 @@
-import { describe, it, expect, vi } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import { WakeWordDetector } from './WakeWordDetector';
 
+const mock = vi.hoisted(() => ({
+  instances: [] as Array<{
+    start: ReturnType<typeof vi.fn>;
+    stop: ReturnType<typeof vi.fn>;
+    callbacks: Record<string, (value?: Error) => void>;
+  }>,
+}));
+
+vi.mock('bumblebee-hotword', () => ({
+  default: class {
+    start = vi.fn();
+    stop = vi.fn();
+    callbacks: Record<string, (value?: Error) => void> = {};
+    constructor() { mock.instances.push(this); }
+    addHotword() {}
+    setHotword() {}
+    setSensitivity() {}
+    setWorkersPath() {}
+    on(event: string, callback: (value?: Error) => void) { this.callbacks[event] = callback; }
+    off() {}
+  },
+}));
+
+async function flush() {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+}
+
 describe('WakeWordDetector', () => {
+  beforeEach(() => { mock.instances = []; });
+
+  it('serializes microphone startup across stopped and replacement listeners', async () => {
+    const first = new WakeWordDetector();
+    const second = new WakeWordDetector();
+    const ready = vi.fn();
+    second.on('ready', ready);
+    first.start();
+    await vi.waitFor(() => expect(mock.instances).toHaveLength(1));
+    const old = mock.instances[0];
+    expect(old.start).toHaveBeenCalledOnce();
+    first.stop();
+    second.start();
+    await flush();
+    expect(mock.instances).toHaveLength(1);
+    old.callbacks.analyser();
+    await vi.waitFor(() => expect(mock.instances).toHaveLength(2));
+    expect(old.stop).toHaveBeenCalledOnce();
+    expect(mock.instances).toHaveLength(2);
+    const next = mock.instances[1];
+    expect(next.start).toHaveBeenCalledOnce();
+    next.callbacks.analyser();
+    await flush();
+    expect(ready).toHaveBeenCalledOnce();
+    second.start();
+    expect(next.start).toHaveBeenCalledOnce();
+    second.stop();
+  });
+
+  it('reports microphone errors and releases queued startup', async () => {
+    const first = new WakeWordDetector();
+    const second = new WakeWordDetector();
+    const error = vi.fn();
+    first.on('error', error);
+    first.start();
+    await vi.waitFor(() => expect(mock.instances).toHaveLength(1));
+    second.start();
+    mock.instances[0].callbacks.error(new Error('Permission denied'));
+    await vi.waitFor(() => expect(mock.instances).toHaveLength(2));
+    expect(error).toHaveBeenCalledExactlyOnceWith(new Error('Permission denied'));
+    expect(mock.instances[1].start).toHaveBeenCalledOnce();
+    mock.instances[1].callbacks.analyser();
+    await flush();
+    second.stop();
+  });
+
   it('emits wake event with hotword name', () => {
     const det = new WakeWordDetector();
     const spy = vi.fn();

@@ -1,6 +1,6 @@
 import { TinyEmitter } from '@/domains/shared/TinyEmitter';
 
-type WakeEvents = { wake: string; error: Error };
+type WakeEvents = { wake: string; ready: undefined; error: Error };
 
 type BumblebeeInstance = {
   addHotword: (name: string) => void;
@@ -32,6 +32,9 @@ const AVAILABLE_HOTWORDS = [
   'terminator'
 ];
 
+// Bumblebee shares its audio processor and cannot cancel a pending microphone request.
+let previousStartup: Promise<void> = Promise.resolve();
+
 /**
  * Hotword detector using Bumblebee (audio-based wake-word detection).
  * No transcription needed — detects hotwords directly from audio stream.
@@ -40,6 +43,10 @@ export class WakeWordDetector {
   private emitter = new TinyEmitter<WakeEvents>();
   private bumblebee: BumblebeeInstance | null = null;
   private initPromise: Promise<void> | null = null;
+  private startPending = false;
+  private startupId = 0;
+  private startingAudio = false;
+  private finishStartup: (() => void) | null = null;
   private active = false;
   private hotword: string;
   private sensitivity: number;
@@ -72,33 +79,45 @@ export class WakeWordDetector {
   start() {
     if (typeof window === 'undefined') return;
     if (this.active) return;
-
-    if (!this.bumblebee) {
-      this.ensureInitialized().then(() => {
-        if (this.active) {
-          this.bumblebee?.start();
-        }
-      }).catch((cause) => {
-        const err = cause instanceof Error ? cause : new Error('Failed to initialize');
-        this.emitter.emit('error', err);
-        this.active = false;
-      });
-    } else {
-      this.active = true;
-      try {
-        this.bumblebee.start();
-      } catch (cause) {
-        const err = cause instanceof Error ? cause : new Error('Failed to start hotword detection');
-        this.emitter.emit('error', err);
-        this.active = false;
-      }
-    }
-
     this.active = true;
+    if (this.startPending) return;
+    this.startPending = true;
+    const startupId = ++this.startupId;
+    const previous = previousStartup;
+    let release!: () => void;
+    previousStartup = new Promise<void>((resolve) => { release = resolve; });
+    void (async () => {
+      try {
+        await previous;
+        if (!this.active) return;
+        await this.ensureInitialized();
+        if (!this.active) return;
+        await new Promise<void>((resolve, reject) => {
+          this.startingAudio = true;
+          this.finishStartup = resolve;
+          try {
+            this.bumblebee!.start();
+          } catch (cause) {
+            this.startingAudio = false;
+            this.finishStartup = null;
+            reject(cause);
+          }
+        });
+      } catch (cause) {
+        if (this.active) {
+          this.active = false;
+          this.emitter.emit('error', cause instanceof Error ? cause : new Error('Failed to start hotword detection'));
+        }
+      } finally {
+        if (this.startupId === startupId) this.startPending = false;
+        release();
+      }
+    })();
   }
 
   stop() {
     this.active = false;
+    if (this.startingAudio) return;
     try {
       this.bumblebee?.stop();
     } catch {
@@ -142,17 +161,30 @@ export class WakeWordDetector {
       };
 
       const handleError = (err: Error) => {
-        this.emitter.emit('error', err instanceof Error ? err : new Error(String(err)));
+        const wasActive = this.active;
+        this.active = false;
+        if (wasActive || this.startingAudio) bb.stop();
+        this.startingAudio = false;
+        this.startPending = false;
+        this.finishStartup?.();
+        this.finishStartup = null;
+        if (wasActive) this.emitter.emit('error', err instanceof Error ? err : new Error(String(err)));
       };
 
       bb.on('hotword', handleHotword);
       bb.on('error', handleError);
+      bb.on('analyser', () => {
+        this.startingAudio = false;
+        this.startPending = false;
+        if (this.active) this.emitter.emit('ready', undefined);
+        else bb.stop();
+        this.finishStartup?.();
+        this.finishStartup = null;
+      });
 
       this.bumblebee = bb;
     } catch (cause) {
-      const err = cause instanceof Error ? cause : new Error('Failed to initialize Bumblebee');
-      this.emitter.emit('error', err);
-      throw err;
+      throw cause instanceof Error ? cause : new Error('Failed to initialize Bumblebee');
     }
   }
 }

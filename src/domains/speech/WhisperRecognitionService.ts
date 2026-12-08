@@ -116,6 +116,7 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
   private audioContext: AudioContext | null = null;
   private processor: ScriptProcessorNode | null = null;
   private tick: ReturnType<typeof setInterval> | null = null;
+  private initialSilenceTimer: ReturnType<typeof setTimeout> | null = null;
   private chunks: Float32Array[] = [];
   private hasVoice = false;
   private readonly detector: SilenceDetector;
@@ -160,7 +161,7 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
     this.emitter.emit('status', { state: 'ready', device });
   }
 
-  async start() {
+  async start(options: { initialSilenceTimeoutMs?: number } = {}) {
     if (this.disposed) throw new Error('Whisper recognition has been disposed');
     if (!this.transcriber) throw new Error('Whisper model is not ready');
     if (this.active || this.starting) return;
@@ -192,6 +193,7 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
         const samples = downsample(event.inputBuffer.getChannelData(0), audioContext.sampleRate);
         this.silenceReached = this.detector.process(samples, performance.now());
         this.hasVoice = this.detector.hasVoice;
+        if (this.hasVoice) this.clearInitialSilenceTimer();
         this.chunks.push(samples);
         if (!this.hasVoice && this.chunks.length > 3) this.chunks.shift();
         if (this.silenceReached && !this.busy) this.commit();
@@ -203,6 +205,9 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
       this.audioContext = audioContext;
       this.processor = processor;
       this.active = true;
+      if (options.initialSilenceTimeoutMs !== undefined) {
+        this.initialSilenceTimer = setTimeout(() => this.stop(), options.initialSilenceTimeoutMs);
+      }
       this.emitter.emit('status', { state: 'listening' });
       this.tick = setInterval(() => {
         void this.transcribeWindow(false);
@@ -249,6 +254,7 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
 
   private teardownAudio() {
     this.active = false;
+    this.clearInitialSilenceTimer();
     if (this.tick) clearInterval(this.tick);
     this.tick = null;
     this.processor?.disconnect();
@@ -258,6 +264,11 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
     const context = this.audioContext;
     this.audioContext = null;
     if (context) void context.close();
+  }
+
+  private clearInitialSilenceTimer() {
+    if (this.initialSilenceTimer !== null) clearTimeout(this.initialSilenceTimer);
+    this.initialSilenceTimer = null;
   }
 
   private async transcribeWindow(commit: boolean) {
@@ -297,8 +308,7 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
       }
       text = text.trim();
       if (commit) {
-        if (!text) throw new Error('Whisper did not recognize any speech');
-        this.emitter.emit('final', { provider: 'whisper', language: 'en', segments: [{ transcript: text }] });
+        if (text) this.emitter.emit('final', { provider: 'whisper', language: 'en', segments: [{ transcript: text }] });
         this.chunks = [];
         this.hasVoice = false;
       } else {

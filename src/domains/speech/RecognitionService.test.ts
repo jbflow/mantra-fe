@@ -180,7 +180,7 @@ describe('RecognitionService', () => {
     audio(false, 1000);
     end();
     expect(final).not.toHaveBeenCalled();
-    expect(error).toHaveBeenCalledExactlyOnceWith(new Error('Speech recognition ended without a final transcript'));
+    expect(error).not.toHaveBeenCalled();
   });
 
   it('restarts browser disconnects without treating interim text as final', () => {
@@ -197,7 +197,50 @@ describe('RecognitionService', () => {
     audio(false, 750);
     end();
     expect(final).not.toHaveBeenCalled();
-    expect(error).toHaveBeenCalledOnce();
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it('recovers from empty and empty interim results after microphone activity', async () => {
+    const final = vi.fn();
+    const error = vi.fn();
+    const status = vi.fn();
+    svc.on('final', final);
+    svc.on('error', error);
+    svc.on('status', status);
+    audio(true);
+    rec.onresult?.({ results: [Object.assign([{}], { isFinal: true })] } as unknown as SpeechRecognitionEvent);
+    result([{ text: '  ', final: false }]);
+    audio(false, 1000);
+    end();
+    expect(final).not.toHaveBeenCalled();
+    expect(error).not.toHaveBeenCalled();
+    expect(status).toHaveBeenLastCalledWith({ state: 'ready' });
+    await svc.start();
+    result([{ text: 'play', final: true }]);
+    svc.stop();
+    end();
+    expect(final).toHaveBeenCalledExactlyOnceWith(webResult(['play', 0.8]));
+  });
+
+  it('times out wake captures without speech, but not after speech begins', async () => {
+    svc.stop();
+    end();
+    const status = vi.fn();
+    const final = vi.fn();
+    svc.on('status', status);
+    svc.on('final', final);
+    await svc.start({ initialSilenceTimeoutMs: 8000 });
+    rec.onerror?.({ error: 'no-speech' } as SpeechRecognitionErrorEvent);
+    end();
+    vi.advanceTimersByTime(8000);
+    expect(rec.stop).toHaveBeenCalledTimes(2);
+    end();
+    expect(status).toHaveBeenLastCalledWith({ state: 'ready' });
+    expect(final).not.toHaveBeenCalled();
+    await svc.start({ initialSilenceTimeoutMs: 8000 });
+    audio(true);
+    vi.advanceTimersByTime(8000);
+    expect(rec.stop).toHaveBeenCalledTimes(2);
   });
 
   it('retries no-speech timeouts while waiting and reports repeated disconnects', () => {

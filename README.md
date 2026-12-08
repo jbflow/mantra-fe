@@ -31,6 +31,15 @@ its final results and ends the session. Whisper waits for any in-flight partial 
 then transcribes the completed audio. Thus submission also includes recognizer processing time.
 Wake-word mode returns to wake listening after command processing; otherwise start the next
 capture with the button or MIDI. No button press is needed to finish a command.
+After a wake word, capture also ends after 8 seconds if no voice is detected. Empty or
+unfinished recognition results are discarded without executing a partial command.
+
+The independent **Auto-connect to Ableton Live** and **Automatically enable wake-word
+listening** controls are saved in browser local storage. Auto-connect retries the configured
+endpoint and reports Live as connected only after a valid session snapshot arrives.
+Disconnect and the wake-word listening switch are temporary manual overrides; the saved
+startup preferences remain unchanged. Microphone permission and supported recognition services
+are still required. Browsers may require user interaction before allowing audio or speech output.
 
 ## MVP checklist (proposed)
 

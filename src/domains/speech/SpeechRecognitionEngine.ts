@@ -22,7 +22,7 @@ export interface SpeechRecognitionEngine {
   on<K extends keyof RecognitionEvents>(event: K, listener: Listener<RecognitionEvents[K]>): void;
   off<K extends keyof RecognitionEvents>(event: K, listener: Listener<RecognitionEvents[K]>): void;
   initialize(): Promise<void>;
-  start(): Promise<void>;
+  start(options?: { initialSilenceTimeoutMs?: number }): Promise<void>;
   stop(): void;
   dispose(): void;
 }

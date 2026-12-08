@@ -23,6 +23,7 @@ export class RecognitionService implements SpeechRecognitionEngine {
   private stopping = false;
   private disposed = false;
   private restartTimer: ReturnType<typeof setTimeout> | null = null;
+  private initialSilenceTimer: ReturnType<typeof setTimeout> | null = null;
   private emptyRestarts = 0;
   private unexpectedEnds = 0;
   private noSpeech = false;
@@ -56,14 +57,16 @@ export class RecognitionService implements SpeechRecognitionEngine {
       let hasInterim = false;
       for (let i = 0; i < e.results.length; i++) {
         const result = e.results[i];
-        if (!result.length) continue;
+        if (!result?.length || typeof result[0]?.transcript !== 'string') continue;
         const text = result[0].transcript.trim();
         if (text) parts.push(text);
         if (text && result.isFinal) {
-          const candidates = Array.from({ length: result.length }, (_, index) => ({
-            transcript: result[index].transcript,
-            ...(Number.isFinite(result[index].confidence) ? { confidence: result[index].confidence } : {}),
-          }));
+          const candidates = Array.from({ length: result.length }, (_, index) => result[index])
+            .filter((alternative) => alternative && typeof alternative.transcript === 'string')
+            .map((alternative) => ({
+              transcript: alternative.transcript,
+              ...(Number.isFinite(alternative.confidence) ? { confidence: alternative.confidence } : {}),
+            }));
           finalSegments.push({ ...candidates[0], alternatives: candidates.slice(1) });
         }
         if (text && !result.isFinal) hasInterim = true;
@@ -130,7 +133,7 @@ export class RecognitionService implements SpeechRecognitionEngine {
     this.emitter.emit('status', { state: 'ready' });
   }
 
-  async start() {
+  async start(options: { initialSilenceTimeoutMs?: number } = {}) {
     if (this.disposed) throw new Error('Speech recognition has been disposed');
     if (this.listening || this.starting) return;
     if (this.nativeActive || this.stopping) throw new Error('Speech recognition is still stopping');
@@ -157,7 +160,10 @@ export class RecognitionService implements SpeechRecognitionEngine {
       const source = context.createMediaStreamSource(stream);
       const processor = context.createScriptProcessor(4096, 1, 1);
       processor.onaudioprocess = (event) => {
-        if (this.listening && this.detector.process(event.inputBuffer.getChannelData(0), performance.now())) this.stop();
+        if (!this.listening) return;
+        const silenceReached = this.detector.process(event.inputBuffer.getChannelData(0), performance.now());
+        if (this.detector.hasVoice) this.clearInitialSilenceTimer();
+        if (silenceReached) this.stop();
       };
       source.connect(processor);
       processor.connect(context.destination);
@@ -169,6 +175,9 @@ export class RecognitionService implements SpeechRecognitionEngine {
       this.rec.start();
       this.nativeActive = true;
       this.listening = true;
+      if (options.initialSilenceTimeoutMs !== undefined) {
+        this.initialSilenceTimer = setTimeout(() => this.stop(), options.initialSilenceTimeoutMs);
+      }
       this.emitter.emit('status', { state: 'listening' });
     } catch (cause) {
       if (stream !== this.stream) stream?.getTracks().forEach((track) => track.stop());
@@ -225,6 +234,12 @@ export class RecognitionService implements SpeechRecognitionEngine {
   private clearTimers() {
     if (this.restartTimer !== null) clearTimeout(this.restartTimer);
     this.restartTimer = null;
+    this.clearInitialSilenceTimer();
+  }
+
+  private clearInitialSilenceTimer() {
+    if (this.initialSilenceTimer !== null) clearTimeout(this.initialSilenceTimer);
+    this.initialSilenceTimer = null;
   }
 
   private finish() {
@@ -233,9 +248,8 @@ export class RecognitionService implements SpeechRecognitionEngine {
     this.carried = [];
     this.sessionText = '';
     this.finalSegments = [];
-    if (incomplete || (!segments.length && this.detector.hasVoice)) {
-      this.emitter.emit('error', new Error('Speech recognition ended without a final transcript'));
-      this.emitter.emit('status', { state: 'error' });
+    if (incomplete) {
+      this.emitter.emit('status', { state: 'ready' });
       return;
     }
     if (segments.length) this.emitter.emit('final', { provider: 'web-speech', language: this.rec.lang, segments });
