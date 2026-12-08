@@ -76,10 +76,12 @@ reload the control surface after updating the installed script.
 
 Workflow triggers match enabled workflows for both typed and spoken commands. Text actions are
 parsed in order using the latest Live state. Each resulting MIP intent is sent separately and the
-next intent waits for its result and a fresh state snapshot. MIDI actions send to their configured
+next intent waits for its matching acknowledgement, result and a fresh state snapshot from the
+same Live session. MIDI actions send to their configured
 Web MIDI output; enable MIDI access first. Workflows stop on errors or missing ports. Already
 completed actions are not rolled back; a timeout or disconnect can leave an action's outcome
-unknown. Each MIP intent is a separate Live undo step.
+unknown. Outputs with duplicate names must be renamed to select them unambiguously. Each MIP
+intent is a separate Live undo step.
 
 
 ## Scripts

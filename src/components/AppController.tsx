@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { MantraEngine, type ParseResult, type RecognitionInput } from "mantra-engine";
-import type { Intent } from "musical-intent-protocol";
+import { makeEnvelope, type Intent } from "musical-intent-protocol";
 import { MidiRouter } from "@/domains/midi/MidiRouter";
 import { DawSocket, type DawMessage, type DawSessionState } from "@/domains/websocket";
 import { RecognitionService } from "@/domains/speech/RecognitionService";
@@ -59,16 +59,23 @@ const makeActivity = (label: string, kind: ActivityItem["kind"]): ActivityItem =
 
 type WorkflowStep = {
   waitingForState?: boolean;
+  id?: string;
+  sessionId?: string;
   result?: { status: "ok" | "error"; details?: unknown };
   resolve: () => void;
   reject: (error: Error) => void;
 };
-type PendingIntent = { intent: Intent; contextRevision: number; workflowStep?: WorkflowStep };
+type PendingIntent = {
+  intent: Intent;
+  contextRevision: number;
+  batch: { remaining: number };
+  workflowStep?: WorkflowStep;
+};
 
 const isSessionState = (value: unknown): value is DawSessionState => {
   if (!value || typeof value !== "object") return false;
   const state = value as Record<string, unknown>;
-  if (!(typeof state.session_id === "string" && Array.isArray(state.entities) &&
+  if (!(typeof state.session_id === "string" && state.session_id.length > 0 && Array.isArray(state.entities) &&
     state.entities.every((entity: unknown) => {
       if (!entity || typeof entity !== "object") return false;
       const item = entity as Record<string, unknown>;
@@ -182,6 +189,7 @@ export default function AppController() {
   const speakResponsesRef = useRef(speakResponses);
   const intentByIdRef = useRef<Map<string, PendingIntent>>(new Map());
   const pendingBatchRef = useRef<PendingIntent[][]>([]);
+  const pendingSnapshotRef = useRef(0);
   const workflowRunningRef = useRef(false);
   const workflowStepRef = useRef<WorkflowStep | null>(null);
   wakeEnabledRef.current = wakeEnabled;
@@ -199,6 +207,7 @@ export default function AppController() {
     snapshotFailedRef.current = false;
     lastIntentRef.current = undefined;
     pendingBatchRef.current = [];
+    pendingSnapshotRef.current = 0;
     intentByIdRef.current.clear();
     setSessionState(null);
   };
@@ -318,7 +327,7 @@ export default function AppController() {
         addActivity(`Accepted ${message.ids.length} action${message.ids.length === 1 ? "" : "s"}`, "received");
         const batch = pendingBatchRef.current.shift() ?? [];
         const step = batch[0]?.workflowStep;
-        if (step && (message.ids.length !== 1 || typeof message.ids[0] !== "string" || !message.ids[0])) {
+        if (step && (message.status !== "accepted" || message.ids.length !== 1 || message.ids[0] !== step.id)) {
           step.reject(new Error("Invalid workflow acknowledgement; execution state is unknown."));
           workflowStepRef.current = null;
           socket.disconnect();
@@ -335,8 +344,17 @@ export default function AppController() {
       } else if (message.type === "result") {
         const entry = intentByIdRef.current.get(message.id);
         const intent = entry?.intent;
+        if (entry?.workflowStep && message.status !== "ok" && message.status !== "error") {
+          entry.workflowStep.reject(new Error("Invalid workflow result; execution state is unknown."));
+          workflowStepRef.current = null;
+          socket.disconnect();
+          invalidateSession();
+          setConnectionStatus("disconnected");
+          return;
+        }
         if (entry) {
           engineRef.current?.recordExecution(entry.intent, message.status, message.details, entry.contextRevision);
+          if (--entry.batch.remaining === 0) pendingSnapshotRef.current++;
           if (entry.workflowStep) {
             entry.workflowStep.result = { status: message.status, details: message.details };
             if (message.status === "ok") lastIntentRef.current = entry.intent;
@@ -356,13 +374,31 @@ export default function AppController() {
         const rejected = pendingBatchRef.current.shift() ?? [];
         engineRef.current?.cancelPendingExecutions(rejected.map(({ intent }) => intent));
         const label = `${message.code}: ${message.message}`;
-        rejected[0]?.workflowStep?.reject(new Error(label));
-        if (rejected[0]?.workflowStep === workflowStepRef.current) workflowStepRef.current = null;
+        const step = rejected[0]?.workflowStep ?? workflowStepRef.current;
+        if (step) {
+          step.reject(new Error(label));
+          workflowStepRef.current = null;
+          if (!rejected.length) {
+            socket.disconnect();
+            invalidateSession();
+            setConnectionStatus("disconnected");
+          }
+        }
         setError(label);
         addActivity(label, "error");
       } else if (message.type === "state") {
         const state = isSessionState(message.state) ? message.state : null;
+        const step = workflowStepRef.current;
+        if (state && step?.sessionId && state.session_id !== step.sessionId) {
+          step.reject(new Error("Ableton session changed during workflow execution."));
+          workflowStepRef.current = null;
+          socket.disconnect();
+          invalidateSession();
+          setConnectionStatus("disconnected");
+          return;
+        }
         engineRef.current?.syncLiveState(state);
+        if (state && pendingSnapshotRef.current > 0) pendingSnapshotRef.current--;
         if (!state) lastIntentRef.current = undefined;
         snapshotFailedRef.current = !state;
         if (!state) {
@@ -374,7 +410,6 @@ export default function AppController() {
         }
         sessionStateRef.current = state;
         setSessionState(state);
-        const step = workflowStepRef.current;
         if (step?.waitingForState || step?.result || (step && !state)) {
           workflowStepRef.current = null;
           if (!state) {
@@ -505,15 +540,24 @@ export default function AppController() {
       if (!engine) throw new Error("Mantra Engine is unavailable.");
       const contextRevision = engine.beginExecution(intents);
       try {
-        socket.send({ type: "intent", payload: intents, source: "ui" });
+        if (workflowStep) {
+          const intent = intents[0];
+          const envelope = makeEnvelope({ domain: intent.domain, intent: intent.intent, source: "ui" });
+          workflowStep.id = envelope.id;
+          socket.send({ type: "intent", payload: [envelope], source: "ui" });
+        } else {
+          socket.send({ type: "intent", payload: intents, source: "ui" });
+        }
       } catch (cause) {
         engine.cancelPendingExecutions(intents);
         throw cause;
       }
       if (!workflowStep) lastIntentRef.current = intents[intents.length - 1];
+      const batch = { remaining: intents.length };
       pendingBatchRef.current.push(intents.map((intent) => ({
         intent,
         contextRevision,
+        batch,
         workflowStep,
       })));
       addActivity(`Sent ${intents.length} MIP intent${intents.length === 1 ? "" : "s"}`, "sent");
@@ -541,6 +585,7 @@ export default function AppController() {
       setConnectionStatus("disconnected");
     }, WORKFLOW_EXECUTION_TIMEOUT_MS);
     const step: WorkflowStep = {
+      sessionId: sessionStateRef.current?.session_id,
       resolve: () => { clearTimeout(timer); resolve(); },
       reject: (error) => { clearTimeout(timer); reject(error); },
     };
@@ -573,7 +618,7 @@ export default function AppController() {
       addActivity(message, "error");
       return;
     }
-    if (pendingBatchRef.current.length || intentByIdRef.current.size) {
+    if (pendingBatchRef.current.length || intentByIdRef.current.size || pendingSnapshotRef.current) {
       const message = "Another Ableton action is still running. Retry the workflow after it completes.";
       setError(message);
       addActivity(message, "error");
@@ -587,9 +632,7 @@ export default function AppController() {
         if (!action.port.trim()) throw new Error("Choose an output port for each MIDI action.");
         const router = midiRouterRef.current;
         if (!router) throw new Error("Enable MIDI before running MIDI workflow actions.");
-        if (!router.listPorts().outputs.includes(action.port)) {
-          throw new Error(`MIDI output "${action.port}" not found.`);
-        }
+        router.connectOutput(action.port);
         if (!Number.isInteger(action.channel) || action.channel < 1 || action.channel > 16 ||
             !Number.isInteger(action.data) || action.data < 0 || action.data > 127 ||
             !Number.isInteger(action.value) || action.value < 0 || action.value > 127) {

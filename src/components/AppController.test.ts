@@ -703,14 +703,11 @@ describe("AppController MIP integration", () => {
     }]));
     await mount();
     const socket = await say("my command");
-    expect(JSON.parse(socket!.send.mock.calls[0][0]).payload).toEqual([
-      { domain: "structure", intent: { action: "load_device", target: { role: "bass" }, device: "reverb", kind: "effect" } },
-    ]);
-    await act(async () => {
-      socket!.receive({ type: "ack", ids: ["load"], status: "accepted" });
-      socket!.receive({ type: "result", id: "load", status: "ok" });
-      socket!.receive({ type: "state", state: emptyState });
+    expect(workflowEnvelope(socket!)).toMatchObject({
+      version: "0.3", source: "ui", domain: "structure",
+      intent: { action: "load_device", target: { role: "bass" }, device: "reverb", kind: "effect" },
     });
+    await completeStep(socket!);
     expect(container.textContent).toContain("Workflow completed: my command");
   });
 
@@ -719,7 +716,18 @@ describe("AppController MIP integration", () => {
     window.localStorage.setItem("mantra-fe-workflows", JSON.stringify([workflow]));
   }
 
-  async function completeStep(socket: MockWebSocket, id: string, state: object = emptyState) {
+  function workflowEnvelope(socket: MockWebSocket, index = -1) {
+    const request = JSON.parse(socket.send.mock.calls.at(index)![0]);
+    expect(request.type).toBe("intent");
+    expect(request.source).toBe("ui");
+    expect(request.payload).toHaveLength(1);
+    expect(request.payload[0].id).toEqual(expect.any(String));
+    expect(request.payload[0].timestamp).toEqual(expect.any(Number));
+    return request.payload[0];
+  }
+
+  async function completeStep(socket: MockWebSocket, state: object = emptyState) {
+    const id = workflowEnvelope(socket).id;
     await act(async () => {
       socket.receive({ type: "ack", ids: [id], status: "accepted" });
       socket.receive({ type: "result", id, status: "ok" });
@@ -741,29 +749,33 @@ describe("AppController MIP integration", () => {
       tracks: [{ index: 0, name: "Bass", mute: false, solo: false, arm: false, volume: 0, devices: [], clips: [] }],
       selected_track: "Bass", selected_track_id: "bass",
     };
-    expect(JSON.parse(socket!.send.mock.calls[0][0])).toEqual({
-      type: "intent", source: "ui", payload: [
-        { domain: "structure", intent: { action: "select_track", target: { track_name: "Bass" } } },
-      ],
+    const select = workflowEnvelope(socket!, 0);
+    expect(select).toMatchObject({
+      version: "0.3", source: "ui", domain: "structure",
+      intent: { action: "select_track", target: { track_name: "Bass" } },
     });
-    await act(async () => socket!.receive({ type: "ack", ids: ["select"], status: "accepted" }));
+    await act(async () => socket!.receive({ type: "ack", ids: [select.id], status: "accepted" }));
+    await act(async () => socket!.receive({ type: "state", state: emptyState }));
     await act(async () => socket!.receive({ type: "result", id: "unrelated", status: "ok" }));
     expect(socket!.send).toHaveBeenCalledTimes(1);
-    await act(async () => socket!.receive({ type: "result", id: "select", status: "ok" }));
+    await act(async () => socket!.receive({ type: "result", id: select.id, status: "ok" }));
     expect(socket!.send).toHaveBeenCalledTimes(1);
     await act(async () => socket!.receive({ type: "state", state }));
-    expect(JSON.parse(socket!.send.mock.calls[1][0]).payload).toEqual([
-      { domain: "structure", intent: { action: "arm_track", target: { track_name: "Bass" } } },
-    ]);
-    await completeStep(socket!, "arm", state);
-    expect(JSON.parse(socket!.send.mock.calls[2][0]).payload).toEqual([
-      { domain: "transport", intent: { action: "set_tempo", bpm: 120 } },
-    ]);
-    await completeStep(socket!, "tempo", state);
-    expect(JSON.parse(socket!.send.mock.calls[3][0]).payload).toEqual([
-      { domain: "transport", intent: { action: "play" } },
-    ]);
-    await completeStep(socket!, "play", state);
+    expect(workflowEnvelope(socket!, 1)).toMatchObject({
+      domain: "structure", intent: { action: "arm_track", target: { track_name: "Bass" } },
+    });
+    await act(async () => socket!.receive({ type: "result", id: select.id, status: "ok" }));
+    expect(socket!.send).toHaveBeenCalledTimes(2);
+    await completeStep(socket!, state);
+    expect(workflowEnvelope(socket!, 2)).toMatchObject({
+      domain: "transport", intent: { action: "set_tempo", bpm: 120 },
+    });
+    await completeStep(socket!, state);
+    expect(workflowEnvelope(socket!, 3)).toMatchObject({
+      domain: "transport", intent: { action: "play" },
+    });
+    await completeStep(socket!, state);
+    expect(new Set(socket!.send.mock.calls.map((_, index) => workflowEnvelope(socket!, index).id)).size).toBe(4);
     expect(container.textContent).toContain("Workflow completed: my command");
   });
 
@@ -776,7 +788,7 @@ describe("AppController MIP integration", () => {
     expect(socket.send).not.toHaveBeenCalled();
     await act(async () => socket.receive({ type: "state", state: emptyState }));
     expect(socket.send).toHaveBeenCalledOnce();
-    await completeStep(socket, "play");
+    await completeStep(socket);
   });
 
   it("runs mixed text and MIDI actions in order using the configured output and channel", async () => {
@@ -794,12 +806,12 @@ describe("AppController MIP integration", () => {
     await act(async () => container.querySelector<HTMLButtonElement>(".device-section .button-full")!.click());
     const socket = await say("my command");
     expect(send).not.toHaveBeenCalled();
-    await completeStep(socket!, "play");
+    await completeStep(socket!);
     expect(send.mock.calls).toEqual([[[0x91, 60, 100]], [[0xcf, 7]]]);
-    expect(JSON.parse(socket!.send.mock.calls[1][0]).payload).toEqual([
-      { domain: "transport", intent: { action: "stop" } },
-    ]);
-    await completeStep(socket!, "stop");
+    expect(workflowEnvelope(socket!, 1)).toMatchObject({
+      domain: "transport", intent: { action: "stop" },
+    });
+    await completeStep(socket!);
   });
 
   it("runs MIDI-only workflows without an Ableton connection", async () => {
@@ -847,6 +859,22 @@ describe("AppController MIP integration", () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('MIDI output "Missing" not found');
   });
 
+  it("rejects an already-disconnected MIDI output before executing preceding actions", async () => {
+    const port = { name: "Ableton", state: "disconnected", send: vi.fn() };
+    vi.stubGlobal("navigator", { requestMIDIAccess: vi.fn(async () => ({
+      inputs: new Map(), outputs: new Map([["out", port]]),
+    })) });
+    saveWorkflow([
+      { id: "play", type: "text", text: "play" },
+      { id: "note", type: "midi", port: "Ableton", message: "note_on", channel: 1, data: 60, value: 100 },
+    ]);
+    await mount();
+    await act(async () => container.querySelector<HTMLButtonElement>(".device-section .button-full")!.click());
+    const socket = await typeCommand("my command");
+    expect(socket!.send).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('MIDI output "Ableton" is disconnected');
+  });
+
   it("stops after an execution failure and reports partial execution", async () => {
     saveWorkflow([
       { id: "play", type: "text", text: "play and stop" },
@@ -855,13 +883,118 @@ describe("AppController MIP integration", () => {
     await mount();
     const socket = await typeCommand("my command");
     await act(async () => {
-      socket!.receive({ type: "ack", ids: ["first"], status: "accepted" });
-      socket!.receive({ type: "result", id: "first", status: "error", details: { message: "Live rejected it" } });
+      const id = workflowEnvelope(socket!).id;
+      socket!.receive({ type: "ack", ids: [id], status: "accepted" });
+      socket!.receive({ type: "result", id, status: "error", details: { message: "Live rejected it" } });
       socket!.receive({ type: "state", state: emptyState });
     });
     expect(socket!.send).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Live rejected it");
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Earlier actions may have completed");
+  });
+
+  it("stops on a failure after earlier intents completed and can run again", async () => {
+    saveWorkflow([
+      { id: "transport", type: "text", text: "play and stop" },
+      { id: "tempo", type: "text", text: "set tempo to 120" },
+    ]);
+    await mount();
+    const socket = await typeCommand("my command");
+    await completeStep(socket!);
+    const failed = workflowEnvelope(socket!).id;
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: [failed], status: "accepted" });
+      socket!.receive({ type: "result", id: failed, status: "error", details: "rejected" });
+      socket!.receive({ type: "state", state: emptyState });
+    });
+    expect(socket!.send).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("rejected");
+    await typeCommand("my command");
+    expect(socket!.send).toHaveBeenCalledTimes(3);
+    expect(workflowEnvelope(socket!).id).not.toBe(failed);
+    await completeStep(socket!);
+    await completeStep(socket!);
+    await completeStep(socket!);
+    expect(socket!.send).toHaveBeenCalledTimes(5);
+  });
+
+  it("does not start a workflow using a snapshot from before a previous command completed", async () => {
+    saveWorkflow([{ id: "stop", type: "text", text: "stop" }]);
+    await mount();
+    const socket = await typeCommand("play");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["ordinary"], status: "accepted" });
+      socket!.receive({ type: "result", id: "ordinary", status: "ok" });
+    });
+    await typeCommand("my command");
+    expect(socket!.send).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("still running");
+    await act(async () => socket!.receive({ type: "state", state: emptyState }));
+    await typeCommand("my command");
+    expect(socket!.send).toHaveBeenCalledTimes(2);
+    await completeStep(socket!);
+  });
+
+  it("rejects an acknowledgement belonging to an earlier workflow step", async () => {
+    saveWorkflow([{ id: "transport", type: "text", text: "play and stop" }]);
+    await mount();
+    const socket = await typeCommand("my command");
+    const earlier = workflowEnvelope(socket!).id;
+    await completeStep(socket!);
+    expect(workflowEnvelope(socket!).id).not.toBe(earlier);
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: [earlier], status: "accepted" });
+      socket!.receive({ type: "result", id: earlier, status: "ok" });
+      socket!.receive({ type: "state", state: emptyState });
+    });
+    expect(socket!.readyState).toBe(MockWebSocket.CLOSED);
+    expect(socket!.send).toHaveBeenCalledTimes(2);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Invalid workflow acknowledgement");
+  });
+
+  it("rejects a changed Live session or invalid snapshot during a workflow", async () => {
+    saveWorkflow([{ id: "transport", type: "text", text: "play and stop" }]);
+    await mount();
+    const socket = await typeCommand("my command");
+    const id = workflowEnvelope(socket!).id;
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: [id], status: "accepted" });
+      socket!.receive({ type: "result", id, status: "ok" });
+      socket!.receive({ type: "state", state: { ...emptyState, session_id: "other-session" } });
+    });
+    expect(socket!.send).toHaveBeenCalledTimes(1);
+    expect(socket!.readyState).toBe(MockWebSocket.CLOSED);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("session changed");
+  });
+
+  it("does not continue on a malformed post-result snapshot", async () => {
+    saveWorkflow([{ id: "transport", type: "text", text: "play and stop" }]);
+    await mount();
+    const socket = await typeCommand("my command");
+    const id = workflowEnvelope(socket!).id;
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: [id], status: "accepted" });
+      socket!.receive({ type: "result", id, status: "ok" });
+      socket!.receive({ type: "state", state: { ...emptyState, tempo: "invalid" } });
+    });
+    expect(socket!.send).toHaveBeenCalledTimes(1);
+    expect(socket!.readyState).toBe(MockWebSocket.CLOSED);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Unable to synchronize");
+  });
+
+  it("rejects a malformed result instead of treating it as success", async () => {
+    saveWorkflow([{ id: "transport", type: "text", text: "play and stop" }]);
+    await mount();
+    const socket = await typeCommand("my command");
+    const id = workflowEnvelope(socket!).id;
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: [id], status: "accepted" });
+      socket!.receive({ type: "result", id, status: "pending" });
+      socket!.receive({ type: "state", state: emptyState });
+    });
+    expect(socket!.send).toHaveBeenCalledTimes(1);
+    expect(socket!.readyState).toBe(MockWebSocket.CLOSED);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Invalid workflow result");
   });
 
   it("rejects a protocol error and allows a later command to run", async () => {
@@ -884,8 +1017,8 @@ describe("AppController MIP integration", () => {
     await typeCommand("set tempo to 100");
     expect(socket!.send).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("workflow is still running");
-    await completeStep(socket!, "play");
-    await completeStep(socket!, "stop");
+    await completeStep(socket!);
+    await completeStep(socket!);
     expect(socket!.send).toHaveBeenCalledTimes(2);
   });
 
@@ -918,7 +1051,7 @@ describe("AppController MIP integration", () => {
     await mount();
     const socket = await typeCommand("my command");
     socket!.send.mockImplementationOnce(() => { throw new Error("Send failed"); });
-    await completeStep(socket!, "play");
+    await completeStep(socket!);
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Send failed");
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("Earlier actions may have completed");
   });
@@ -940,13 +1073,94 @@ describe("AppController MIP integration", () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("MIDI disconnected");
   });
 
+  it("stops if an output disconnects after MIDI preflight", async () => {
+    const port = { name: "Ableton", state: "connected", send: vi.fn() };
+    vi.stubGlobal("navigator", { requestMIDIAccess: vi.fn(async () => ({
+      inputs: new Map(), outputs: new Map([["out", port]]),
+    })) });
+    saveWorkflow([
+      { id: "play", type: "text", text: "play" },
+      { id: "note", type: "midi", port: "Ableton", message: "note_on", channel: 1, data: 60, value: 100 },
+      { id: "stop", type: "text", text: "stop" },
+    ]);
+    await mount();
+    await act(async () => container.querySelector<HTMLButtonElement>(".device-section .button-full")!.click());
+    const socket = await typeCommand("my command");
+    port.state = "disconnected";
+    await completeStep(socket!);
+    expect(port.send).not.toHaveBeenCalled();
+    expect(socket!.send).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("disconnected");
+  });
+
+  it.each(["acknowledgement", "snapshot"])("times out waiting for a workflow %s", async (missing) => {
+    vi.useFakeTimers();
+    try {
+      saveWorkflow([{ id: "transport", type: "text", text: "play and stop" }]);
+      await mount();
+      const socket = await typeCommand("my command");
+      const id = workflowEnvelope(socket!).id;
+      if (missing === "snapshot") {
+        await act(async () => {
+          socket!.receive({ type: "ack", ids: [id], status: "accepted" });
+          socket!.receive({ type: "result", id, status: "ok" });
+        });
+      }
+      await act(async () => vi.advanceTimersByTimeAsync(15000));
+      expect(socket!.readyState).toBe(MockWebSocket.CLOSED);
+      expect(socket!.send).toHaveBeenCalledTimes(1);
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain("timed out");
+      await act(async () => vi.advanceTimersByTimeAsync(30000));
+      expect(socket!.send).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cleans up the timeout after successful execution", async () => {
+    vi.useFakeTimers();
+    try {
+      saveWorkflow([{ id: "play", type: "text", text: "play" }]);
+      await mount();
+      const socket = await typeCommand("my command");
+      await completeStep(socket!);
+      await act(async () => vi.advanceTimersByTimeAsync(20000));
+      expect(socket!.readyState).toBe(MockWebSocket.OPEN);
+      expect(socket!.send).toHaveBeenCalledTimes(1);
+      expect(container.textContent).toContain("Workflow completed: my command");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cleans up the timeout after a failed execution", async () => {
+    vi.useFakeTimers();
+    try {
+      saveWorkflow([{ id: "play", type: "text", text: "play" }]);
+      await mount();
+      const socket = await typeCommand("my command");
+      const id = workflowEnvelope(socket!).id;
+      await act(async () => {
+        socket!.receive({ type: "ack", ids: [id], status: "accepted" });
+        socket!.receive({ type: "result", id, status: "error", details: "rejected" });
+        socket!.receive({ type: "state", state: emptyState });
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(20000));
+      expect(socket!.readyState).toBe(MockWebSocket.OPEN);
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain("rejected");
+      expect(container.querySelector('[role="alert"]')?.textContent).not.toContain("timed out");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("times out and disconnects when the workflow result never arrives", async () => {
     vi.useFakeTimers();
     try {
       saveWorkflow([{ id: "play", type: "text", text: "play" }]);
       await mount();
       const socket = await typeCommand("my command");
-      await act(async () => socket!.receive({ type: "ack", ids: ["first"], status: "accepted" }));
+      await act(async () => socket!.receive({ type: "ack", ids: [workflowEnvelope(socket!).id], status: "accepted" }));
       await act(async () => vi.advanceTimersByTimeAsync(15000));
       expect(socket!.readyState).toBe(MockWebSocket.CLOSED);
       expect(container.querySelector('[role="alert"]')?.textContent).toContain("timed out");

@@ -50,6 +50,10 @@ export class MidiRouter {
 
   send(data: Uint8Array | number[]) {
     if (!this.output) throw new Error('No MIDI output selected');
+    if (!this.access || this.output.state === 'disconnected' ||
+        ![...this.access.outputs.values()].includes(this.output)) {
+      throw new Error(`MIDI output "${this.output.name ?? this.output.id}" is disconnected`);
+    }
     this.output.send(data);
   }
 
@@ -65,8 +69,13 @@ export class MidiRouter {
   private findPort(type: 'input' | 'output', name: string): MIDIPort {
     if (!this.access) throw new Error('init() first');
     const map = type === 'input' ? this.access.inputs : this.access.outputs;
-    const port = [...map.values()].find(p => (p.name ?? p.id) === name);
+    const matches = [...map.values()].filter(p => (p.name ?? p.id) === name);
+    if (type === 'output' && matches.length > 1) {
+      throw new Error(`MIDI output "${name}" is ambiguous`);
+    }
+    const port = matches[0];
     if (!port) throw new Error(`MIDI ${type} "${name}" not found`);
+    if (port.state === 'disconnected') throw new Error(`MIDI ${type} "${name}" is disconnected`);
     return port;
   }
 

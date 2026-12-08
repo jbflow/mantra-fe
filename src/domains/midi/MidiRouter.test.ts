@@ -86,4 +86,25 @@ describe('MidiRouter', () => {
     midi.send([0x90, 60, 100]);
     expect(port.send).toHaveBeenCalledWith([0x90, 60, 100]);
   });
+
+  it('rejects outputs that disconnect or disappear before send', () => {
+    const port = access.outputs.get('OUT')!;
+    midi.connectOutput('OUT');
+    Object.defineProperty(port, 'state', { value: 'disconnected', configurable: true });
+    expect(() => midi.send([0x90, 60, 100])).toThrow('MIDI output "OUT" is disconnected');
+    expect(port.send).not.toHaveBeenCalled();
+    expect(() => midi.connectOutput('OUT')).toThrow('MIDI output "OUT" is disconnected');
+    Object.defineProperty(port, 'state', { value: 'connected', configurable: true });
+    Object.defineProperty(access, 'outputs', { value: new Map() });
+    expect(() => midi.send([0x90, 60, 100])).toThrow('MIDI output "OUT" is disconnected');
+  });
+
+  it('does not silently select between outputs with the same name', () => {
+    const first = access.outputs.get('OUT')!;
+    const second = makeAccess().outputs.get('OUT')!;
+    Object.defineProperty(access, 'outputs', {
+      value: new Map([['first', first], ['second', second]]),
+    });
+    expect(() => midi.connectOutput('OUT')).toThrow('MIDI output "OUT" is ambiguous');
+  });
 });

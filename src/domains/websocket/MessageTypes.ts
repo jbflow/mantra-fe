@@ -1,7 +1,7 @@
-import type { Intent, Source } from "musical-intent-protocol";
+import type { Envelope, Intent, Source } from "musical-intent-protocol";
 
 export type DawRequest =
-  | { type: "intent"; payload: Intent | Intent[]; source?: Source }
+  | { type: "intent"; payload: Intent | Intent[] | Envelope | Envelope[]; source?: Source }
   | { type: "ping" };
 
 /** A track as reported in a `state` snapshot. */
