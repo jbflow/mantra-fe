@@ -1177,6 +1177,7 @@ export default function AppController() {
           speakDisabled={!hydrated || (!isRecording && (!recognitionInitialized || recognitionStatus !== "ready" || voiceStatus === "processing"))}
           wakeEnabled={wakeEnabled}
           autoListen={autoListen}
+          continuousListening={continuousListening}
           feedbackLevel={feedbackLevel}
           feedbackDelivery={feedbackDelivery}
           speechOutputSupported={speechOutputSupported}
@@ -1190,6 +1191,7 @@ export default function AppController() {
           onSpeak={isRecording ? stopSpeaking : () => startSpeaking()}
           onWakeEnabledChange={handleWakeEnabledChange}
           onAutoListenChange={handleAutoListenChange}
+          onContinuousListeningChange={setContinuousListening}
           onFeedbackLevelChange={setFeedbackLevel}
           onFeedbackDeliveryChange={setFeedbackDelivery}
           onTypedCommandChange={setTypedCommand}

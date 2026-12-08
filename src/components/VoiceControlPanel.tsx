@@ -16,6 +16,7 @@ type Props = {
   speakDisabled: boolean;
   wakeEnabled: boolean;
   autoListen: boolean;
+  continuousListening: boolean;
   feedbackLevel: FeedbackLevel;
   feedbackDelivery: FeedbackDelivery;
   speechOutputSupported: boolean;
@@ -29,6 +30,7 @@ type Props = {
   onSpeak: () => void;
   onWakeEnabledChange: (value: boolean) => void;
   onAutoListenChange: (value: boolean) => void;
+  onContinuousListeningChange: (value: boolean) => void;
   onFeedbackLevelChange: (value: FeedbackLevel) => void;
   onFeedbackDeliveryChange: (value: FeedbackDelivery) => void;
   onTypedCommandChange: (value: string) => void;
@@ -37,10 +39,10 @@ type Props = {
 
 export default function VoiceControlPanel({
   wakePhrase, language, recognitionEngine, whisperModel, recognitionStatusLabel,
-  voiceStatus, voiceStatusLabel, isRecording, speakDisabled, wakeEnabled, autoListen,
+  voiceStatus, voiceStatusLabel, isRecording, speakDisabled, wakeEnabled, autoListen, continuousListening,
   feedbackLevel, feedbackDelivery, speechOutputSupported, partialTranscript, finalTranscript, typedCommand, onWakePhraseChange,
   onLanguageChange, onRecognitionEngineChange, onWhisperModelChange, onSpeak,
-  onWakeEnabledChange, onAutoListenChange, onFeedbackLevelChange, onFeedbackDeliveryChange, onTypedCommandChange,
+  onWakeEnabledChange, onAutoListenChange, onContinuousListeningChange, onFeedbackLevelChange, onFeedbackDeliveryChange, onTypedCommandChange,
   onTypedCommandSubmit
 }: Props) {
   const liveInput = feedbackLevel !== "none" && feedbackDelivery === "aria";
@@ -101,6 +103,10 @@ export default function VoiceControlPanel({
       <label className="toggle-label">
         <input type="checkbox" checked={autoListen} onChange={(event) => onAutoListenChange(event.target.checked)} />
         <span>Automatically enable wake-word listening on startup</span>
+      </label>
+      <label className="toggle-label">
+        <input type="checkbox" checked={continuousListening} onChange={(event) => onContinuousListeningChange(event.target.checked)} />
+        <span>Continue listening after each command</span>
       </label>
       <label className="field-label" htmlFor="feedback-level">Feedback level</label>
       <select id="feedback-level" value={feedbackLevel} onChange={(event) => onFeedbackLevelChange(event.target.value as FeedbackLevel)}>
