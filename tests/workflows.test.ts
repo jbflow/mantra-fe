@@ -8,9 +8,21 @@ import {
 } from "../src/domains/workflows";
 
 describe("workflow model", () => {
-  it("loads a starter workflow when storage is empty or invalid", () => {
-    expect(parseWorkflows(null)).toHaveLength(1);
-    expect(parseWorkflows("not json")).toHaveLength(1);
+  it("starts empty when storage is empty or invalid", () => {
+    expect(parseWorkflows(null)).toEqual([]);
+    expect(parseWorkflows("not json")).toEqual([]);
+  });
+
+  it("removes the untouched legacy starter workflow", () => {
+    const starter = {
+      id: "starter-chorus",
+      trigger: "start the chorus",
+      enabled: true,
+      actions: [{ id: "starter-play", type: "text", text: "play" }]
+    };
+
+    expect(parseWorkflows(JSON.stringify([starter]))).toEqual([]);
+    expect(parseWorkflows(JSON.stringify([{ ...starter, trigger: "custom trigger" }]))).toHaveLength(1);
   });
 
   it("round-trips persisted voice and MIDI actions", () => {

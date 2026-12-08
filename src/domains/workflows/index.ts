@@ -50,15 +50,6 @@ export const createWorkflow = (trigger = "New voice command"): Workflow => ({
 	actions: []
 });
 
-export const DEFAULT_WORKFLOWS: Workflow[] = [
-	{
-		id: "starter-chorus",
-		trigger: "start the chorus",
-		enabled: true,
-		actions: [{ id: "starter-play", type: "text", text: "play" }]
-	}
-];
-
 const isMidiMessage = (value: unknown): value is MidiWorkflowAction["message"] =>
 	value === "note_on" ||
 	value === "note_off" ||
@@ -92,19 +83,24 @@ const isWorkflow = (value: unknown): value is Workflow => {
 	);
 };
 
-const copyDefaults = (): Workflow[] =>
-	DEFAULT_WORKFLOWS.map((workflow) => ({
-		...workflow,
-		actions: workflow.actions.map((action) => ({ ...action }))
-	}));
+const isLegacyStarterWorkflow = (workflow: Workflow) =>
+	workflow.id === "starter-chorus" &&
+	workflow.trigger === "start the chorus" &&
+	workflow.enabled &&
+	workflow.actions.length === 1 &&
+	workflow.actions[0].id === "starter-play" &&
+	workflow.actions[0].type === "text" &&
+	workflow.actions[0].text === "play";
 
 export const parseWorkflows = (serialized: string | null): Workflow[] => {
-	if (!serialized) return copyDefaults();
+	if (!serialized) return [];
 	try {
 		const parsed: unknown = JSON.parse(serialized);
-		return Array.isArray(parsed) && parsed.every(isWorkflow) ? parsed : copyDefaults();
+		return Array.isArray(parsed) && parsed.every(isWorkflow)
+			? parsed.filter((workflow) => !isLegacyStarterWorkflow(workflow))
+			: [];
 	} catch {
-		return copyDefaults();
+		return [];
 	}
 };
 
