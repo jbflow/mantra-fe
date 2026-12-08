@@ -31,6 +31,7 @@ type PromptTranscriber = Transcriber & {
 
 const SAMPLE_RATE = 16000;
 const TICK_MS = 1000;
+const WHISPER_MODEL_REVISION = 'fa16a75f5d91e83ecb6a2ccb690f14d91ef00ca4';
 
 const protocolDefinitions = mipSchemaV0_3.definitions;
 const roles = new Set<string>(protocolDefinitions.Role.enum);
@@ -143,6 +144,7 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
     const useGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
     const device = useGpu ? 'WebGPU' : 'WASM';
     const transcriber = await pipeline('automatic-speech-recognition', this.options.model, {
+      revision: WHISPER_MODEL_REVISION,
       device: useGpu ? 'webgpu' : 'wasm',
       dtype: useGpu ? 'fp32' : undefined,
       progress_callback: (data: { status?: string; progress?: number }) => {

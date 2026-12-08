@@ -94,7 +94,7 @@ describe('WhisperRecognitionService', () => {
     expect(pipelineMock).toHaveBeenCalledWith(
       'automatic-speech-recognition',
       'Xenova/whisper-small.en',
-      expect.objectContaining({ device: 'wasm' })
+      expect.objectContaining({ device: 'wasm', revision: 'fa16a75f5d91e83ecb6a2ccb690f14d91ef00ca4' })
     );
     expect(statuses).toEqual([
       { state: 'loading', progress: 0 },
@@ -108,6 +108,26 @@ describe('WhisperRecognitionService', () => {
     const service = new WhisperRecognitionService({ model: 'Xenova/whisper-small.en' });
 
     await expect(service.initialize()).rejects.toThrow('Model download failed');
+  });
+
+  it('uses the pinned model revision with WebGPU when available', async () => {
+    const fakeNavigator = Object.create(navigator) as Navigator;
+    Object.defineProperty(fakeNavigator, 'gpu', { value: {} });
+    vi.stubGlobal('navigator', fakeNavigator);
+    pipelineMock.mockResolvedValue(async () => ({ text: '' }));
+    const service = new WhisperRecognitionService({ model: 'Xenova/whisper-small.en' });
+
+    await service.initialize();
+
+    expect(pipelineMock).toHaveBeenCalledWith(
+      'automatic-speech-recognition',
+      'Xenova/whisper-small.en',
+      expect.objectContaining({
+        device: 'webgpu',
+        dtype: 'fp32',
+        revision: 'fa16a75f5d91e83ecb6a2ccb690f14d91ef00ca4',
+      })
+    );
   });
 
   it('returns to ready for a silent wake capture or an empty transcription', async () => {

@@ -87,14 +87,28 @@ intent is a separate Live undo step.
 ## Scripts
 
 - `npm run dev` – start dev server (Turbopack)
-- `npm run build` – production build
-- `npm run start` – start production server
+- `npm run build` – production static export to `out/`
 - `npm run lint` – lint
 - `npm run test` – run Vitest suite
 
 The portable automated test pipeline is documented in the
 [mantra-docker repository](https://github.com/jbflow/mantra-docker/blob/main/README.md). It tests
 source checkouts in containers and does not start standalone Engine or MIP services.
+
+## Static deployment
+
+For Cloudflare Pages, use Node.js 22, production branch `main`, build command `npm run build`,
+and output directory `out`. The build needs network access to Google Fonts and the Git
+dependencies in the lockfile. Serve the exported files with a static host rather than
+`next start`; Pages serves `/diagnostics` from the exported HTML.
+
+Web Speech remains the default. Selecting Whisper loads its JavaScript on demand, then fetches
+the pinned model revision from Hugging Face and version-matched ONNX WASM from jsDelivr.
+Transformers.js uses browser caching when available; storage limits or eviction can require
+another download. The WebGPU and WASM paths use different model weights. Transformers.js 4.3.2
+also checks files on the model's `main` revision during pipeline setup, even when the pinned
+weights are cached, so Hugging Face may still be needed on subsequent loads. jsDelivr is needed
+when the ONNX assets are not cached. The wake-word workers are served from this site.
 
 ## Structure (high level)
 
