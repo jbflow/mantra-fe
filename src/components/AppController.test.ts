@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AppController from "./AppController";
 import type { RecognitionInput } from "mantra-engine";
+import type { Workflow, WorkflowAction } from "@/domains/workflows";
 
 const speech = vi.hoisted(() => ({
   final: undefined as ((input: RecognitionInput) => void) | undefined,
@@ -10,6 +11,12 @@ const speech = vi.hoisted(() => ({
   error: undefined as ((error: Error) => void) | undefined,
   initialize: vi.fn(async () => undefined),
   start: vi.fn(async (_options?: { initialSilenceTimeoutMs?: number }) => undefined),
+  dispose: vi.fn(),
+}));
+const whisper = vi.hoisted(() => ({
+  status: undefined as ((status: { state: "ready" | "loading"; progress?: number; device?: string }) => void) | undefined,
+  initialize: vi.fn(async () => undefined),
+  dispose: vi.fn(),
 }));
 const wake = vi.hoisted(() => ({
   instances: [] as Array<{ start: ReturnType<typeof vi.fn>; stop: ReturnType<typeof vi.fn>; wake?: () => void; error?: (error: Error) => void }>,
@@ -33,7 +40,7 @@ vi.mock("@/domains/speech/RecognitionService", () => ({
     initialize() { return speech.initialize(); }
     start(options?: { initialSilenceTimeoutMs?: number }) { return speech.start(options); }
     stop() {}
-    dispose() {}
+    dispose() { speech.dispose(); }
   },
 }));
 
@@ -56,7 +63,14 @@ vi.mock("@/domains/speech/WakeWordDetector", () => ({
 }));
 
 vi.mock("@/domains/speech/WhisperRecognitionService", () => ({
-  WhisperRecognitionService: class {},
+  WhisperRecognitionService: class {
+    on(event: string, handler: typeof whisper.status) {
+      if (event === "status") whisper.status = handler;
+    }
+    off() {}
+    initialize() { return whisper.initialize(); }
+    dispose() { whisper.dispose(); }
+  },
 }));
 
 vi.mock("@/domains/speech/TtsService", () => ({
@@ -163,6 +177,10 @@ describe("AppController MIP integration", () => {
     speech.start.mockClear();
     speech.initialize.mockReset();
     speech.initialize.mockResolvedValue(undefined);
+    speech.dispose.mockClear();
+    whisper.status = undefined;
+    whisper.initialize.mockClear();
+    whisper.dispose.mockClear();
     wake.instances = [];
     tts.speak.mockClear();
     container = document.createElement("div");
@@ -186,6 +204,93 @@ describe("AppController MIP integration", () => {
     await act(async () => input.click());
     return input;
   }
+
+  it("propagates voice settings to recognition, wake listening, and saved preferences", async () => {
+    await mount();
+    await toggle("Listen for wake word");
+    const firstDetector = wake.instances[0];
+    const phrase = container.querySelector<HTMLSelectElement>("#wake-phrase")!;
+    await act(async () => {
+      phrase.value = "jarvis";
+      phrase.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(firstDetector.stop).toHaveBeenCalled();
+    expect(wake.instances).toHaveLength(2);
+    expect(wake.instances[1].start).toHaveBeenCalledOnce();
+    expect(container.querySelector(".voice-status")?.textContent).toContain("Preparing");
+
+    const language = container.querySelector<HTMLSelectElement>("#speech-language")!;
+    await act(async () => {
+      language.value = "en-GB";
+      language.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(speech.initialize).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!))
+      .toMatchObject({ wakePhrase: "jarvis", language: "en-GB" });
+  });
+
+  it("switches recognition engines and preserves model selection and loading state", async () => {
+    await mount();
+    const engine = container.querySelector<HTMLSelectElement>("#speech-engine")!;
+    await act(async () => {
+      engine.value = "whisper";
+      engine.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(speech.dispose).toHaveBeenCalledOnce();
+    expect(whisper.initialize).toHaveBeenCalledOnce();
+    expect(container.querySelector<HTMLSelectElement>("#whisper-model")?.value).toBe("Xenova/whisper-small.en");
+    expect(container.querySelector<HTMLButtonElement>(".speak-button")?.disabled).toBe(true);
+    expect(container.textContent).toContain("Loading Small (English) model");
+    await act(async () => whisper.status?.({ state: "ready", device: "cpu" }));
+    expect(container.textContent).toContain("Local Whisper ready (cpu)");
+    expect(container.querySelector<HTMLButtonElement>(".speak-button")?.disabled).toBe(false);
+    expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!))
+      .toMatchObject({ recognitionEngine: "whisper", whisperModel: "Xenova/whisper-small.en" });
+    await act(async () => {
+      engine.value = "web-speech";
+      engine.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(whisper.dispose).toHaveBeenCalledOnce();
+    expect(speech.initialize).toHaveBeenCalledTimes(2);
+    expect(container.querySelector("#whisper-model")).toBeNull();
+  });
+
+  it("connects MIDI inputs, learns a key, and starts capture from the mapped note", async () => {
+    const first = { name: "Keyboard", onmidimessage: null as ((event: { data: Uint8Array }) => void) | null };
+    const second = { name: "Controller", onmidimessage: null as ((event: { data: Uint8Array }) => void) | null };
+    const requestMIDIAccess = vi.fn(async () => ({
+      inputs: new Map([["first", first], ["second", second]]),
+      outputs: new Map([["output", { name: "Ableton" }]]),
+    }));
+    vi.stubGlobal("navigator", { requestMIDIAccess });
+    await mount();
+    const enable = container.querySelector<HTMLButtonElement>(".device-section .button-full")!;
+    await act(async () => enable.click());
+    expect(requestMIDIAccess).toHaveBeenCalledOnce();
+    expect(container.querySelector(".connection-label")?.textContent).toBe("READY");
+    expect(first.onmidimessage).not.toBeNull();
+    expect(container.textContent).toContain("1 MIDI output available");
+
+    const input = container.querySelector<HTMLSelectElement>("#midi-input")!;
+    await act(async () => {
+      input.value = "Controller";
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(first.onmidimessage).toBeNull();
+    expect(second.onmidimessage).not.toBeNull();
+    const learn = container.querySelector<HTMLButtonElement>(".midi-map-row button")!;
+    await act(async () => learn.click());
+    expect(learn.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => second.onmidimessage?.({ data: new Uint8Array([0x90, 72, 100]) }));
+    expect(container.querySelector(".mapped-note")?.textContent).toBe("MIDI note 72");
+    expect(learn.getAttribute("aria-pressed")).toBe("false");
+    expect(container.querySelector(".activity-list")?.textContent).toContain("mapped to MIDI note 72");
+    expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!).midiNote).toBe(72);
+    await act(async () => second.onmidimessage?.({ data: new Uint8Array([0x90, 72, 100]) }));
+    expect(speech.start).toHaveBeenCalledOnce();
+    await act(async () => enable.click());
+    expect(requestMIDIAccess).toHaveBeenCalledTimes(2);
+  });
 
   it("restores independent startup preferences and respects manual overrides", async () => {
     window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ autoConnect: true, autoListen: true }));
@@ -601,6 +706,253 @@ describe("AppController MIP integration", () => {
     expect(JSON.parse(socket!.send.mock.calls[0][0]).payload).toEqual([
       { domain: "structure", intent: { action: "load_device", target: { role: "bass" }, device: "reverb", kind: "effect" } },
     ]);
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["load"], status: "accepted" });
+      socket!.receive({ type: "result", id: "load", status: "ok" });
+      socket!.receive({ type: "state", state: emptyState });
+    });
+    expect(container.textContent).toContain("Workflow completed: my command");
+  });
+
+  function saveWorkflow(actions: WorkflowAction[], enabled = true) {
+    const workflow: Workflow = { id: "workflow", trigger: "my command", enabled, actions };
+    window.localStorage.setItem("mantra-fe-workflows", JSON.stringify([workflow]));
+  }
+
+  async function completeStep(socket: MockWebSocket, id: string, state: object = emptyState) {
+    await act(async () => {
+      socket.receive({ type: "ack", ids: [id], status: "accepted" });
+      socket.receive({ type: "result", id, status: "ok" });
+      socket.receive({ type: "state", state });
+    });
+  }
+
+  it("waits for the matching result and refreshed context between ordered text actions and intents", async () => {
+    saveWorkflow([
+      { id: "select", type: "text", text: "select track Bass" },
+      { id: "arm", type: "text", text: "arm it" },
+      { id: "transport", type: "text", text: "set tempo to 120 and play" },
+    ]);
+    await mount();
+    const socket = await typeCommand("my command");
+    const bass = { id: "bass", type: "track", name: "Bass", parent_id: "session", index: 0 };
+    const state = {
+      ...emptyState, entities: [bass], visible_track_ids: ["bass"],
+      tracks: [{ index: 0, name: "Bass", mute: false, solo: false, arm: false, volume: 0, devices: [], clips: [] }],
+      selected_track: "Bass", selected_track_id: "bass",
+    };
+    expect(JSON.parse(socket!.send.mock.calls[0][0])).toEqual({
+      type: "intent", source: "ui", payload: [
+        { domain: "structure", intent: { action: "select_track", target: { track_name: "Bass" } } },
+      ],
+    });
+    await act(async () => socket!.receive({ type: "ack", ids: ["select"], status: "accepted" }));
+    await act(async () => socket!.receive({ type: "result", id: "unrelated", status: "ok" }));
+    expect(socket!.send).toHaveBeenCalledTimes(1);
+    await act(async () => socket!.receive({ type: "result", id: "select", status: "ok" }));
+    expect(socket!.send).toHaveBeenCalledTimes(1);
+    await act(async () => socket!.receive({ type: "state", state }));
+    expect(JSON.parse(socket!.send.mock.calls[1][0]).payload).toEqual([
+      { domain: "structure", intent: { action: "arm_track", target: { track_name: "Bass" } } },
+    ]);
+    await completeStep(socket!, "arm", state);
+    expect(JSON.parse(socket!.send.mock.calls[2][0]).payload).toEqual([
+      { domain: "transport", intent: { action: "set_tempo", bpm: 120 } },
+    ]);
+    await completeStep(socket!, "tempo", state);
+    expect(JSON.parse(socket!.send.mock.calls[3][0]).payload).toEqual([
+      { domain: "transport", intent: { action: "play" } },
+    ]);
+    await completeStep(socket!, "play", state);
+    expect(container.textContent).toContain("Workflow completed: my command");
+  });
+
+  it("waits for the initial Live snapshot when connecting to run a workflow", async () => {
+    saveWorkflow([{ id: "play", type: "text", text: "play" }]);
+    await mount();
+    await act(async () => speech.final?.({ provider: "web-speech", segments: [{ transcript: "my command" }] }));
+    const socket = MockWebSocket.instances.at(-1)!;
+    await act(async () => socket.open(false));
+    expect(socket.send).not.toHaveBeenCalled();
+    await act(async () => socket.receive({ type: "state", state: emptyState }));
+    expect(socket.send).toHaveBeenCalledOnce();
+    await completeStep(socket, "play");
+  });
+
+  it("runs mixed text and MIDI actions in order using the configured output and channel", async () => {
+    const send = vi.fn();
+    vi.stubGlobal("navigator", { requestMIDIAccess: vi.fn(async () => ({
+      inputs: new Map(), outputs: new Map([["out", { name: "Ableton", send }]]),
+    })) });
+    saveWorkflow([
+      { id: "play", type: "text", text: "play" },
+      { id: "note", type: "midi", port: "Ableton", message: "note_on", channel: 2, data: 60, value: 100 },
+      { id: "program", type: "midi", port: "Ableton", message: "program_change", channel: 16, data: 7, value: 0 },
+      { id: "stop", type: "text", text: "stop" },
+    ]);
+    await mount();
+    await act(async () => container.querySelector<HTMLButtonElement>(".device-section .button-full")!.click());
+    const socket = await say("my command");
+    expect(send).not.toHaveBeenCalled();
+    await completeStep(socket!, "play");
+    expect(send.mock.calls).toEqual([[[0x91, 60, 100]], [[0xcf, 7]]]);
+    expect(JSON.parse(socket!.send.mock.calls[1][0]).payload).toEqual([
+      { domain: "transport", intent: { action: "stop" } },
+    ]);
+    await completeStep(socket!, "stop");
+  });
+
+  it("runs MIDI-only workflows without an Ableton connection", async () => {
+    const send = vi.fn();
+    vi.stubGlobal("navigator", { requestMIDIAccess: vi.fn(async () => ({
+      inputs: new Map(), outputs: new Map([["out", { name: "Ableton", send }]]),
+    })) });
+    saveWorkflow([{ id: "cc", type: "midi", port: "Ableton", message: "control_change", channel: 1, data: 12, value: 127 }]);
+    await mount();
+    await act(async () => container.querySelector<HTMLButtonElement>(".device-section .button-full")!.click());
+    await typeCommand("my command");
+    expect(send).toHaveBeenCalledWith([0xb0, 12, 127]);
+    expect(MockWebSocket.instances).toHaveLength(0);
+  });
+
+  it("does not execute disabled or unrecognised workflows", async () => {
+    saveWorkflow([{ id: "play", type: "text", text: "play" }], false);
+    await mount();
+    const socket = await typeCommand("my command");
+    expect(socket!.send).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Unrecognized intent");
+  });
+
+  it("stops on an invalid text action without dispatching later actions", async () => {
+    saveWorkflow([
+      { id: "bad", type: "text", text: "nonsense foo" },
+      { id: "play", type: "text", text: "play" },
+    ]);
+    await mount();
+    const socket = await say("my command");
+    expect(socket!.send).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Unrecognized intent");
+  });
+
+  it("rejects a missing MIDI output before executing preceding actions", async () => {
+    vi.stubGlobal("navigator", { requestMIDIAccess: vi.fn(async () => ({ inputs: new Map(), outputs: new Map() })) });
+    saveWorkflow([
+      { id: "play", type: "text", text: "play" },
+      { id: "midi", type: "midi", port: "Missing", message: "note_off", channel: 1, data: 60, value: 0 },
+    ]);
+    await mount();
+    await act(async () => container.querySelector<HTMLButtonElement>(".device-section .button-full")!.click());
+    const socket = await say("my command");
+    expect(socket!.send).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain('MIDI output "Missing" not found');
+  });
+
+  it("stops after an execution failure and reports partial execution", async () => {
+    saveWorkflow([
+      { id: "play", type: "text", text: "play and stop" },
+      { id: "tempo", type: "text", text: "set tempo to 120" },
+    ]);
+    await mount();
+    const socket = await typeCommand("my command");
+    await act(async () => {
+      socket!.receive({ type: "ack", ids: ["first"], status: "accepted" });
+      socket!.receive({ type: "result", id: "first", status: "error", details: { message: "Live rejected it" } });
+      socket!.receive({ type: "state", state: emptyState });
+    });
+    expect(socket!.send).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Live rejected it");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Earlier actions may have completed");
+  });
+
+  it("rejects a protocol error and allows a later command to run", async () => {
+    saveWorkflow([{ id: "play", type: "text", text: "play" }]);
+    await mount();
+    const socket = await typeCommand("my command");
+    await act(async () => socket!.receive({ type: "error", code: "BAD_REQUEST", message: "Rejected" }));
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("BAD_REQUEST: Rejected");
+    await typeCommand("stop");
+    expect(socket!.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not allow another command to interleave with a running workflow", async () => {
+    saveWorkflow([
+      { id: "play", type: "text", text: "play" },
+      { id: "stop", type: "text", text: "stop" },
+    ]);
+    await mount();
+    const socket = await typeCommand("my command");
+    await typeCommand("set tempo to 100");
+    expect(socket!.send).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("workflow is still running");
+    await completeStep(socket!, "play");
+    await completeStep(socket!, "stop");
+    expect(socket!.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops and disconnects on an invalid workflow acknowledgement", async () => {
+    saveWorkflow([{ id: "play", type: "text", text: "play" }]);
+    await mount();
+    const socket = await typeCommand("my command");
+    await act(async () => socket!.receive({ type: "ack", ids: [], status: "accepted" }));
+    expect(socket!.readyState).toBe(MockWebSocket.CLOSED);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Invalid workflow acknowledgement");
+  });
+
+  it("stops a workflow on disconnect without dispatching remaining actions", async () => {
+    saveWorkflow([
+      { id: "play", type: "text", text: "play" },
+      { id: "stop", type: "text", text: "stop" },
+    ]);
+    await mount();
+    const socket = await typeCommand("my command");
+    await act(async () => socket!.close());
+    expect(socket!.send).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("connection lost during workflow");
+  });
+
+  it("reports the actual send failure and does not continue the workflow", async () => {
+    saveWorkflow([
+      { id: "play", type: "text", text: "play" },
+      { id: "stop", type: "text", text: "stop" },
+    ]);
+    await mount();
+    const socket = await typeCommand("my command");
+    socket!.send.mockImplementationOnce(() => { throw new Error("Send failed"); });
+    await completeStep(socket!, "play");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Send failed");
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("Earlier actions may have completed");
+  });
+
+  it("stops on MIDI send errors instead of dispatching subsequent text", async () => {
+    const send = vi.fn(() => { throw new Error("MIDI disconnected"); });
+    vi.stubGlobal("navigator", { requestMIDIAccess: vi.fn(async () => ({
+      inputs: new Map(), outputs: new Map([["out", { name: "Ableton", send }]]),
+    })) });
+    saveWorkflow([
+      { id: "note", type: "midi", port: "Ableton", message: "note_off", channel: 3, data: 60, value: 0 },
+      { id: "play", type: "text", text: "play" },
+    ]);
+    await mount();
+    await act(async () => container.querySelector<HTMLButtonElement>(".device-section .button-full")!.click());
+    const socket = await typeCommand("my command");
+    expect(send).toHaveBeenCalledWith([0x82, 60, 0]);
+    expect(socket!.send).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain("MIDI disconnected");
+  });
+
+  it("times out and disconnects when the workflow result never arrives", async () => {
+    vi.useFakeTimers();
+    try {
+      saveWorkflow([{ id: "play", type: "text", text: "play" }]);
+      await mount();
+      const socket = await typeCommand("my command");
+      await act(async () => socket!.receive({ type: "ack", ids: ["first"], status: "accepted" }));
+      await act(async () => vi.advanceTimersByTimeAsync(15000));
+      expect(socket!.readyState).toBe(MockWebSocket.CLOSED);
+      expect(container.querySelector('[role="alert"]')?.textContent).toContain("timed out");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("sends role-less track creation and never sends partially valid commands", async () => {

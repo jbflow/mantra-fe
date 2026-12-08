@@ -65,7 +65,7 @@ export class MidiRouter {
   private findPort(type: 'input' | 'output', name: string): MIDIPort {
     if (!this.access) throw new Error('init() first');
     const map = type === 'input' ? this.access.inputs : this.access.outputs;
-    const port = [...map.values()].find(p => p.name === name);
+    const port = [...map.values()].find(p => (p.name ?? p.id) === name);
     if (!port) throw new Error(`MIDI ${type} "${name}" not found`);
     return port;
   }

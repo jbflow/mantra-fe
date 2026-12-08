@@ -74,6 +74,13 @@ refused error means no server is listening at the attempted endpoint. Check that
 and the script is enabled, and check Live's Log.txt for remote-script errors. Restart Live or
 reload the control surface after updating the installed script.
 
+Workflow triggers match enabled workflows for both typed and spoken commands. Text actions are
+parsed in order using the latest Live state. Each resulting MIP intent is sent separately and the
+next intent waits for its result and a fresh state snapshot. MIDI actions send to their configured
+Web MIDI output; enable MIDI access first. Workflows stop on errors or missing ports. Already
+completed actions are not rolled back; a timeout or disconnect can leave an action's outcome
+unknown. Each MIP intent is a separate Live undo step.
+
 
 ## Scripts
 
@@ -89,6 +96,6 @@ source checkouts in containers and does not start standalone Engine or MIP servi
 
 ## Structure (high level)
 
-- [src/components](src/components) – UI components
+- [src/components](src/components) – AppController orchestration, presentational app panels and layout, and WorkflowBuilder
 - [src/domains](src/domains) – speech, MIDI, workflow, and shared UI domains
 - [tests](tests) – integration tests

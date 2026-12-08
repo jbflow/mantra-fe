@@ -77,4 +77,13 @@ describe('MidiRouter', () => {
     const port = access.outputs.get('OUT')!;
     expect(port.send).toHaveBeenCalledWith([176, 1, 127]);
   });
+
+  it('connects unnamed outputs using the id reported by listPorts', () => {
+    const port = access.outputs.get('OUT')!;
+    Object.defineProperty(port, 'name', { value: undefined });
+    expect(midi.listPorts().outputs).toEqual(['OUT']);
+    midi.connectOutput('OUT');
+    midi.send([0x90, 60, 100]);
+    expect(port.send).toHaveBeenCalledWith([0x90, 60, 100]);
+  });
 });

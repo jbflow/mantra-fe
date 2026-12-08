@@ -28,15 +28,16 @@ import {
   type WorkflowAction
 } from "@/domains/workflows";
 import WorkflowBuilder from "@/components/WorkflowBuilder";
-
-type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
-type VoiceStatus = "idle" | "preparing" | "wake" | "recording" | "processing" | "error";
-type WakePhrase = "bumblebee" | "computer" | "jarvis";
-type ActivityItem = { id: string; label: string; time: string; kind: "sent" | "received" | "error" | "midi" };
+import AppHeader, { type ConnectionStatus } from "@/components/AppHeader";
+import AppLayout from "@/components/AppLayout";
+import VoiceControlPanel, { type VoiceStatus, type WakePhrase } from "@/components/VoiceControlPanel";
+import MidiInputPanel from "@/components/MidiInputPanel";
+import ActivityFeed, { type ActivityItem } from "@/components/ActivityFeed";
 
 const WAKE_PHRASES: WakePhrase[] = ["bumblebee", "computer", "jarvis"];
 const PREFERENCES_STORAGE_KEY = "mantra-fe-preferences";
 const WAKE_COMMAND_TIMEOUT_MS = 8000;
+const WORKFLOW_EXECUTION_TIMEOUT_MS = 15000;
 
 const getStorage = () => {
   if (typeof window === "undefined" || !window.localStorage) {
@@ -56,7 +57,13 @@ const makeActivity = (label: string, kind: ActivityItem["kind"]): ActivityItem =
   kind
 });
 
-type PendingIntent = { intent: Intent; contextRevision: number };
+type WorkflowStep = {
+  waitingForState?: boolean;
+  result?: { status: "ok" | "error"; details?: unknown };
+  resolve: () => void;
+  reject: (error: Error) => void;
+};
+type PendingIntent = { intent: Intent; contextRevision: number; workflowStep?: WorkflowStep };
 
 const isSessionState = (value: unknown): value is DawSessionState => {
   if (!value || typeof value !== "object") return false;
@@ -175,6 +182,8 @@ export default function AppController() {
   const speakResponsesRef = useRef(speakResponses);
   const intentByIdRef = useRef<Map<string, PendingIntent>>(new Map());
   const pendingBatchRef = useRef<PendingIntent[][]>([]);
+  const workflowRunningRef = useRef(false);
+  const workflowStepRef = useRef<WorkflowStep | null>(null);
   wakeEnabledRef.current = wakeEnabled;
   speakResponsesRef.current = speakResponses;
 
@@ -183,6 +192,8 @@ export default function AppController() {
   };
 
   const invalidateSession = () => {
+    workflowStepRef.current?.reject(new Error("Ableton connection lost during workflow execution."));
+    workflowStepRef.current = null;
     sessionStateRef.current = null;
     engineRef.current?.syncLiveState(null);
     snapshotFailedRef.current = false;
@@ -295,6 +306,7 @@ export default function AppController() {
       addActivity(`Ableton connection closed (${code}); reconnecting`, "received");
     };
     const onSocketError = (cause: Error) => {
+      if (workflowStepRef.current) socket.disconnect();
       invalidateSession();
       snapshotFailedRef.current = true;
       setConnectionStatus("error");
@@ -305,15 +317,30 @@ export default function AppController() {
       if (message.type === "ack") {
         addActivity(`Accepted ${message.ids.length} action${message.ids.length === 1 ? "" : "s"}`, "received");
         const batch = pendingBatchRef.current.shift() ?? [];
+        const step = batch[0]?.workflowStep;
+        if (step && (message.ids.length !== 1 || typeof message.ids[0] !== "string" || !message.ids[0])) {
+          step.reject(new Error("Invalid workflow acknowledgement; execution state is unknown."));
+          workflowStepRef.current = null;
+          socket.disconnect();
+          invalidateSession();
+          setConnectionStatus("disconnected");
+          return;
+        }
         message.ids.forEach((id, index) => {
           const entry = batch[index];
-          if (entry) intentByIdRef.current.set(id, entry);
+          if (entry) {
+            intentByIdRef.current.set(id, entry);
+          }
         });
       } else if (message.type === "result") {
         const entry = intentByIdRef.current.get(message.id);
         const intent = entry?.intent;
         if (entry) {
           engineRef.current?.recordExecution(entry.intent, message.status, message.details, entry.contextRevision);
+          if (entry.workflowStep) {
+            entry.workflowStep.result = { status: message.status, details: message.details };
+            if (message.status === "ok") lastIntentRef.current = entry.intent;
+          }
         }
         const details = message.details === undefined
           ? ""
@@ -329,6 +356,8 @@ export default function AppController() {
         const rejected = pendingBatchRef.current.shift() ?? [];
         engineRef.current?.cancelPendingExecutions(rejected.map(({ intent }) => intent));
         const label = `${message.code}: ${message.message}`;
+        rejected[0]?.workflowStep?.reject(new Error(label));
+        if (rejected[0]?.workflowStep === workflowStepRef.current) workflowStepRef.current = null;
         setError(label);
         addActivity(label, "error");
       } else if (message.type === "state") {
@@ -345,6 +374,20 @@ export default function AppController() {
         }
         sessionStateRef.current = state;
         setSessionState(state);
+        const step = workflowStepRef.current;
+        if (step?.waitingForState || step?.result || (step && !state)) {
+          workflowStepRef.current = null;
+          if (!state) {
+            step.reject(new Error("Unable to synchronize Ableton session state; execution state is unknown."));
+            socket.disconnect();
+            invalidateSession();
+            setConnectionStatus("error");
+          }
+          else if (step.result?.status === "error") {
+            const details = step.result.details;
+            step.reject(new Error(`Ableton action failed${details === undefined ? "" : `: ${typeof details === "string" ? details : JSON.stringify(details)}`}`));
+          } else step.resolve();
+        }
       }
     };
 
@@ -360,6 +403,7 @@ export default function AppController() {
       socket.off("error", onSocketError);
       socket.off("message", onMessage);
       socket.disconnect();
+      invalidateSession();
       if (dawSocketRef.current === socket) dawSocketRef.current = null;
       connectPromiseRef.current = null;
     };
@@ -404,8 +448,13 @@ export default function AppController() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hydrated, autoConnect, engineUrl]);
 
-  const runTextAction = (socket: DawSocket, text: string, parsed?: ParseResult) => {
-    if (!text.trim()) return false;
+  const parseTextAction = (socket: DawSocket, text: string, parsed?: ParseResult): ParseResult | null => {
+    if (!text.trim()) {
+      const message = "Workflow text action is empty.";
+      setError(message);
+      addActivity(message, "error");
+      return null;
+    }
     if (!socket.isOpen() || !sessionStateRef.current) {
       const message = !socket.isOpen()
         ? "Ableton Live is disconnected. Connect and retry the command."
@@ -414,7 +463,7 @@ export default function AppController() {
         : "Waiting for a fresh Ableton session snapshot. Please retry the command.";
       setError(message);
       addActivity(message, "error");
-      return false;
+      return null;
     }
     try {
       const engine = engineRef.current;
@@ -424,7 +473,7 @@ export default function AppController() {
         const message = result.clarifications.join(" ");
         setError(message);
         addActivity(message, "error");
-        return false;
+        return null;
       }
       if (result.errors?.length) {
         const missingTrackRole = result.errors.some((issue) =>
@@ -433,62 +482,180 @@ export default function AppController() {
         const message = `${result.errors.join("; ")}${missingTrackRole ? ". Which track role? For example: create MIDI bass track." : ""}`;
         setError(message);
         addActivity(message, "error");
-        return false;
+        return null;
       }
       if (result.intents.length === 0) {
         const message = "No actionable command recognized.";
         setError(message);
         addActivity(message, "error");
-        return false;
+        return null;
       }
-      const contextRevision = engine.beginExecution(result.intents);
+      return result;
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "Unable to interpret command";
+      setError(message);
+      addActivity(message, "error");
+      return null;
+    }
+  };
+
+  const sendIntents = (socket: DawSocket, intents: Intent[], workflowStep?: WorkflowStep) => {
+    try {
+      const engine = engineRef.current;
+      if (!engine) throw new Error("Mantra Engine is unavailable.");
+      const contextRevision = engine.beginExecution(intents);
       try {
-        socket.send({ type: "intent", payload: result.intents, source: "ui" });
+        socket.send({ type: "intent", payload: intents, source: "ui" });
       } catch (cause) {
-        engine.cancelPendingExecutions(result.intents);
+        engine.cancelPendingExecutions(intents);
         throw cause;
       }
-      lastIntentRef.current = result.intents[result.intents.length - 1];
-      pendingBatchRef.current.push(result.intents.map((intent) => ({
+      if (!workflowStep) lastIntentRef.current = intents[intents.length - 1];
+      pendingBatchRef.current.push(intents.map((intent) => ({
         intent,
         contextRevision,
+        workflowStep,
       })));
-      addActivity(`Sent ${result.intents.length} MIP intent${result.intents.length === 1 ? "" : "s"}`, "sent");
+      addActivity(`Sent ${intents.length} MIP intent${intents.length === 1 ? "" : "s"}`, "sent");
       return true;
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Unable to send command";
       setError(message);
       addActivity(message, "error");
+      workflowStep?.reject(new Error(message));
       return false;
     }
   };
 
+  const runTextAction = (socket: DawSocket, text: string, parsed?: ParseResult) => {
+    const result = parseTextAction(socket, text, parsed);
+    return result ? sendIntents(socket, result.intents) : false;
+  };
+
+  const runWorkflowIntent = (socket: DawSocket, intent: Intent) => new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      step.reject(new Error("Workflow execution timed out; Ableton may have executed the action."));
+      workflowStepRef.current = null;
+      socket.disconnect();
+      invalidateSession();
+      setConnectionStatus("disconnected");
+    }, WORKFLOW_EXECUTION_TIMEOUT_MS);
+    const step: WorkflowStep = {
+      resolve: () => { clearTimeout(timer); resolve(); },
+      reject: (error) => { clearTimeout(timer); reject(error); },
+    };
+    workflowStepRef.current = step;
+    if (!sendIntents(socket, [intent], step)) {
+      workflowStepRef.current = null;
+    }
+  });
+
+  const waitForWorkflowState = (socket: DawSocket) => new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      step.reject(new Error("Timed out waiting for the Ableton session snapshot."));
+      workflowStepRef.current = null;
+      socket.disconnect();
+      invalidateSession();
+      setConnectionStatus("disconnected");
+    }, WORKFLOW_EXECUTION_TIMEOUT_MS);
+    const step: WorkflowStep = {
+      waitingForState: true,
+      resolve: () => { clearTimeout(timer); resolve(); },
+      reject: (error) => { clearTimeout(timer); reject(error); },
+    };
+    workflowStepRef.current = step;
+  });
+
   const runWorkflow = async (socket: DawSocket, workflow: Workflow) => {
-    addActivity(`Workflow fired: ${workflow.trigger}`, "sent");
-    for (const action of workflow.actions) {
-      if (action.type === "text") {
-        runTextAction(socket, action.text);
-        continue;
-      }
-      if (!action.port.trim()) {
-        setError("Choose an output port for each MIDI action.");
-        addActivity("MIDI action has no output port", "error");
-        continue;
-      }
-      const message = "MIDI workflow actions are not supported yet.";
+    if (workflowRunningRef.current) {
+      const message = "A workflow is still running. Retry when it completes.";
       setError(message);
       addActivity(message, "error");
+      return;
+    }
+    if (pendingBatchRef.current.length || intentByIdRef.current.size) {
+      const message = "Another Ableton action is still running. Retry the workflow after it completes.";
+      setError(message);
+      addActivity(message, "error");
+      return;
+    }
+    workflowRunningRef.current = true;
+    addActivity(`Workflow fired: ${workflow.trigger}`, "sent");
+    try {
+      for (const action of workflow.actions) {
+        if (action.type !== "midi") continue;
+        if (!action.port.trim()) throw new Error("Choose an output port for each MIDI action.");
+        const router = midiRouterRef.current;
+        if (!router) throw new Error("Enable MIDI before running MIDI workflow actions.");
+        if (!router.listPorts().outputs.includes(action.port)) {
+          throw new Error(`MIDI output "${action.port}" not found.`);
+        }
+        if (!Number.isInteger(action.channel) || action.channel < 1 || action.channel > 16 ||
+            !Number.isInteger(action.data) || action.data < 0 || action.data > 127 ||
+            !Number.isInteger(action.value) || action.value < 0 || action.value > 127) {
+          throw new Error("MIDI channel must be 1–16 and data and value must be 0–127.");
+        }
+      }
+      if (workflow.actions.some((action) => action.type === "text") && !sessionStateRef.current) {
+        if (snapshotFailedRef.current) throw new Error("Unable to synchronize Ableton session state.");
+        await waitForWorkflowState(socket);
+        if (!socket.isOpen() || !sessionStateRef.current) {
+          throw new Error("Ableton connection lost during workflow execution.");
+        }
+      }
+      for (const action of workflow.actions) {
+        if (action.type === "text") {
+          const result = parseTextAction(socket, action.text);
+          if (!result) {
+            setError((current) => `Workflow "${workflow.trigger}" stopped: ${current ?? "Text action could not be interpreted."} Earlier actions may have completed.`);
+            addActivity(`Workflow stopped: ${workflow.trigger}`, "error");
+            return;
+          }
+          for (const intent of result.intents) {
+            await runWorkflowIntent(socket, intent);
+            if (!socket.isOpen() || !sessionStateRef.current) {
+              throw new Error("Ableton connection lost during workflow execution.");
+            }
+          }
+          continue;
+        }
+        const router = midiRouterRef.current;
+        if (!router) throw new Error("Enable MIDI before running MIDI workflow actions.");
+        const statuses = { note_on: 0x90, note_off: 0x80, control_change: 0xb0, program_change: 0xc0 };
+        const status = statuses[action.message] + action.channel - 1;
+        router.connectOutput(action.port);
+        router.send(action.message === "program_change"
+          ? [status, action.data] : [status, action.data, action.value]);
+        addActivity(`Sent MIDI to ${action.port}`, "midi");
+      }
+      addActivity(`Workflow completed: ${workflow.trigger}`, "received");
+    } catch (cause) {
+      const message = `Workflow "${workflow.trigger}" stopped: ${cause instanceof Error ? cause.message : "Unknown error"}. Earlier actions may have completed.`;
+      setError(message);
+      addActivity(message, "error");
+    } finally {
+      workflowRunningRef.current = false;
     }
   };
 
   const handleTranscript = async (input: RecognitionInput) => {
     let transcript = input.segments.map((segment) => segment.transcript.trim()).filter(Boolean).join(" ");
     if (!transcript) return;
+    if (workflowRunningRef.current) {
+      const message = "A workflow is still running. Retry when it completes.";
+      setError(message);
+      addActivity(message, "error");
+      return;
+    }
     setError(null);
     setFinalTranscript(transcript);
     setPartialTranscript("");
     setVoiceStatus("processing");
-    const connected = await ensureDawConnected();
+    const directWorkflow = workflows.find((item) =>
+      item.enabled && normalizeTrigger(item.trigger) === normalizeTrigger(transcript));
+    const midiOnly = directWorkflow && directWorkflow.actions.length > 0 &&
+      directWorkflow.actions.every((action) => action.type === "midi");
+    const connected = midiOnly ? true : await ensureDawConnected();
     const socket = dawSocketRef.current;
     if (!connected || !socket) {
       const message = "Ableton Live is disconnected. Connect and retry the command.";
@@ -496,6 +663,12 @@ export default function AppController() {
       addActivity(message, "error");
       if (speakResponsesRef.current) ttsRef.current?.speak(message);
       setVoiceStatus("error");
+      return;
+    }
+    if (workflowRunningRef.current) {
+      const message = "A workflow is still running. Retry when it completes.";
+      setError(message);
+      addActivity(message, "error");
       return;
     }
 
@@ -517,7 +690,7 @@ export default function AppController() {
       setFinalTranscript(transcript);
     }
     const normalized = normalizeTrigger(transcript);
-    const workflow = workflows.find((item) => item.enabled && normalizeTrigger(item.trigger) === normalized);
+    const workflow = directWorkflow ?? workflows.find((item) => item.enabled && normalizeTrigger(item.trigger) === normalized);
     if (workflow) {
       await runWorkflow(socket, workflow);
     } else {
@@ -805,6 +978,50 @@ export default function AppController() {
     setError(null);
   };
 
+  const handleRecognitionEngineChange = (selectedEngine: string) => {
+    setError(null);
+    setIsRecording(false);
+    setPartialTranscript("");
+    setVoiceStatus(wakeEnabled ? "wake" : "idle");
+    if (selectedEngine === "web-speech" || selectedEngine === "whisper") {
+      setRecognitionEngine(selectedEngine);
+      setRecognitionStatus(selectedEngine === "whisper" ? "loading" : "ready");
+    }
+  };
+
+  const handleWhisperModelChange = (value: string) => {
+    const selectedModel = WHISPER_MODELS.find((model) => model.id === value);
+    if (selectedModel) {
+      setError(null);
+      setIsRecording(false);
+      setPartialTranscript("");
+      setVoiceStatus(wakeEnabled ? "wake" : "idle");
+      setRecognitionStatus("loading");
+      setWhisperModel(selectedModel.id);
+    }
+  };
+
+  const handleWakeEnabledChange = (enabled: boolean) => {
+    setWakeEnabled(enabled);
+    if (!enabled && !capturePendingRef.current && !processingSpeechRef.current) setVoiceStatus("idle");
+  };
+
+  const handleAutoListenChange = (enabled: boolean) => {
+    setAutoListen(enabled);
+    if (enabled) setWakeEnabled(true);
+  };
+
+  const handleTypedCommandSubmit = () => {
+    const command = typedCommand;
+    setTypedCommand("");
+    void handleTranscript({ provider: "typed", segments: [{ transcript: command }] });
+  };
+
+  const handleLearnMidi = () => {
+    learningMidiRef.current = !learningMidi;
+    setLearningMidi(learningMidiRef.current);
+  };
+
   const voiceStatusLabel = voiceStatus === "wake"
     ? `Wake word: ${wakePhrase}`
     : voiceStatus === "preparing"
@@ -837,240 +1054,79 @@ export default function AppController() {
             : "Preparing browser speech recognition";
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <a className="brand-lockup" href="#main" aria-label="Mantra FE home">
-          <span className="brand-mark" aria-hidden="true">M</span>
-          <span className="brand-name">mantra<span>fe</span></span>
-        </a>
-        <div className="topbar-status" aria-live="polite">
-          <span className={`status-dot status-${connectionStatus}`} aria-hidden="true" />
-          <span>ABLETON</span>
-          <strong>{connectionStatus}</strong>
-        </div>
-        {sessionState && (
-          <div className="topbar-status session-status" aria-live="polite">
-            <span>SESSION</span>
-            <strong>
-              {sessionState.tracks.length} track{sessionState.tracks.length === 1 ? "" : "s"} · {sessionState.tempo} BPM · {sessionState.is_playing ? "playing" : "stopped"}
-            </strong>
-          </div>
-        )}
-        <div className="endpoint-control">
-          <label htmlFor="engine-url">Ableton WebSocket</label>
-          <input id="engine-url" value={engineUrl} onChange={(event) => setEngineUrl(event.target.value)} />
-          <button className="button button-dark" type="button" onClick={handleManualConnect} disabled={connectionStatus === "connecting"}>
-            {connectionStatus === "connecting" ? "Connecting…" : connectionStatus === "connected" ? "Reconnect" : "Connect"}
-          </button>
-          <button className="button button-secondary" type="button" onClick={handleManualDisconnect} disabled={connectionStatus === "disconnected"}>Disconnect</button>
-          <label className="toggle-label">
-            <input type="checkbox" checked={autoConnect} onChange={(event) => setAutoConnect(event.target.checked)} />
-            <span>Auto-connect to Ableton Live on startup</span>
-          </label>
-        </div>
-      </header>
-
-      <main className="app-main" id="main">
-        <aside className="control-rail" aria-label="Voice and device controls">
-          <section className="control-section voice-section" aria-labelledby="voice-heading">
-            <div className="section-title-row">
-              <div>
-                <p className="eyebrow">01 / INPUT</p>
-                <h2 id="voice-heading">Voice control</h2>
-              </div>
-              <span className={`voice-indicator voice-${voiceStatus}`} aria-hidden="true" />
-            </div>
-
-            <label className="field-label" htmlFor="wake-phrase">Wake word</label>
-            <select id="wake-phrase" value={wakePhrase} onChange={(event) => setWakePhrase(event.target.value as WakePhrase)}>
-              <option value="bumblebee">Bumblebee</option>
-              <option value="computer">Computer</option>
-              <option value="jarvis">Jarvis</option>
-            </select>
-            <label className="field-label" htmlFor="speech-language">Speech language</label>
-            <select id="speech-language" value={language} onChange={(event) => setLanguage(event.target.value)}>
-              <option value="en-US">English (US)</option>
-              <option value="en-GB">English (UK)</option>
-              <option value="en-CA">English (Canada)</option>
-              <option value="en-AU">English (Australia)</option>
-            </select>
-            <label className="field-label" htmlFor="speech-engine">Speech recognition engine</label>
-            <select
-              id="speech-engine"
-              value={recognitionEngine}
-              onChange={(event) => {
-                setError(null);
-                setIsRecording(false);
-                setPartialTranscript("");
-                setVoiceStatus(wakeEnabled ? "wake" : "idle");
-                const selectedEngine = event.target.value;
-                if (selectedEngine === "web-speech" || selectedEngine === "whisper") {
-                  setRecognitionEngine(selectedEngine);
-                  setRecognitionStatus(selectedEngine === "whisper" ? "loading" : "ready");
-                }
-              }}
-            >
-              <option value="web-speech">Browser (Web Speech API)</option>
-              <option value="whisper">Local Whisper (on this device)</option>
-            </select>
-            {recognitionEngine === "whisper" && (
-              <>
-                <label className="field-label" htmlFor="whisper-model">Whisper model</label>
-                <select
-                  id="whisper-model"
-                  value={whisperModel}
-                  onChange={(event) => {
-                    const selectedModel = WHISPER_MODELS.find((model) => model.id === event.target.value);
-                    if (selectedModel) {
-                      setError(null);
-                      setIsRecording(false);
-                      setPartialTranscript("");
-                      setVoiceStatus(wakeEnabled ? "wake" : "idle");
-                      setRecognitionStatus("loading");
-                      setWhisperModel(selectedModel.id);
-                    }
-                  }}
-                >
-                  {WHISPER_MODELS.map((model) => <option key={model.id} value={model.id}>{model.label}</option>)}
-                </select>
-              </>
-            )}
-            <p className="quiet-copy" role="status">{recognitionStatusLabel}</p>
-
-            <button
-              className={`speak-button ${isRecording ? "speak-button-active" : ""}`}
-              type="button"
-              aria-label={isRecording ? "Stop speaking" : "Press to speak"}
-              aria-pressed={isRecording}
-              onClick={isRecording ? stopSpeaking : () => startSpeaking()}
-              disabled={!hydrated || (!isRecording && (!recognitionInitialized || recognitionStatus !== "ready" || voiceStatus === "processing"))}
-            >
-              <span className="speak-button-core" aria-hidden="true">{isRecording ? "■" : "●"}</span>
-              <span>{isRecording ? "Stop capture" : "Press to speak"}</span>
-            </button>
-            <p className="voice-status" role="status">{voiceStatusLabel}</p>
-            <label className="toggle-label wake-toggle">
-              <input type="checkbox" checked={wakeEnabled} onChange={(event) => {
-                setWakeEnabled(event.target.checked);
-                if (!event.target.checked && !capturePendingRef.current && !processingSpeechRef.current) setVoiceStatus("idle");
-              }} />
-              <span>Listen for wake word</span>
-            </label>
-            <label className="toggle-label">
-              <input type="checkbox" checked={autoListen} onChange={(event) => {
-                setAutoListen(event.target.checked);
-                if (event.target.checked) setWakeEnabled(true);
-              }} />
-              <span>Automatically enable wake-word listening on startup</span>
-            </label>
-            <label className="toggle-label speak-toggle">
-              <input
-                type="checkbox"
-                checked={speakResponses}
-                onChange={(event) => setSpeakResponses(event.target.checked)}
-              />
-              <span>Speak command results</span>
-            </label>
-            <div className="transcript-box" aria-live="polite" aria-atomic="false">
-              <span className="eyebrow">TRANSCRIPT</span>
-              <p>{partialTranscript || finalTranscript || "Spoken commands appear here."}</p>
-            </div>
-            <form
-              className="typed-command-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const command = typedCommand;
-                setTypedCommand("");
-                void handleTranscript({ provider: "typed", segments: [{ transcript: command }] });
-              }}
-            >
-              <label className="field-label" htmlFor="typed-command">Type a command</label>
-              <div className="typed-command-row">
-                <input
-                  id="typed-command"
-                  value={typedCommand}
-                  onChange={(event) => setTypedCommand(event.target.value)}
-                  placeholder="play, or a workflow trigger"
-                />
-                <button className="button button-dark" type="submit" disabled={!typedCommand.trim()}>Run</button>
-              </div>
-            </form>
-          </section>
-
-          <section className="control-section device-section" aria-labelledby="device-heading">
-            <div className="section-title-row">
-              <div>
-                <p className="eyebrow">02 / DEVICES</p>
-                <h2 id="device-heading">MIDI input</h2>
-              </div>
-              <span className={`connection-label ${midiReady ? "is-connected" : ""}`}>{midiReady ? "READY" : "OFF"}</span>
-            </div>
-            {midiInputs.length > 0 ? (
-              <label className="field-label" htmlFor="midi-input">Input port
-                <select id="midi-input" value={selectedMidiInput} onChange={(event) => setSelectedMidiInput(event.target.value)}>
-                  {midiInputs.map((port) => <option key={port} value={port}>{port}</option>)}
-                </select>
-              </label>
-            ) : <p className="quiet-copy">Connect a MIDI input to map a hardware button.</p>}
-            <div className="midi-map-row">
-              <div><span className="field-label">Speak key</span><strong className="mapped-note">MIDI note {midiNote}</strong></div>
-              <button
-                className={`button ${learningMidi ? "button-learn-active" : "button-secondary"}`}
-                type="button"
-                aria-pressed={learningMidi}
-                onClick={() => {
-                  learningMidiRef.current = !learningMidi;
-                  setLearningMidi(learningMidiRef.current);
-                }}
-              >{learningMidi ? "Press a key…" : "Learn key"}</button>
-            </div>
-            <button className="button button-full button-secondary" type="button" onClick={() => void enableMidi()}>
-              {midiReady ? "Refresh MIDI devices" : "Enable WebMIDI"}
-            </button>
-            {midiOutputs.length > 0 && <p className="quiet-copy">{midiOutputs.length} MIDI output{midiOutputs.length === 1 ? "" : "s"} available to workflows.</p>}
-          </section>
-
-          {error && <div className="error-banner" role="alert">{error}</div>}
-        </aside>
-
-        <section className="main-column">
-          <WorkflowBuilder
-            workflows={workflows}
-            selectedWorkflowId={selectedWorkflowId}
-            midiOutputs={midiOutputs}
-            onCreate={createNewWorkflow}
-            onSelect={setSelectedWorkflowId}
-            onUpdateWorkflow={updateWorkflow}
-            onDeleteWorkflow={deleteWorkflow}
-            onAddAction={addWorkflowAction}
-            onUpdateAction={updateWorkflowAction}
-            onDeleteAction={deleteWorkflowAction}
-            onDuplicateAction={duplicateWorkflowAction}
-            onMoveAction={moveAction}
-          />
-
-          <section className="activity-panel" aria-labelledby="activity-heading">
-            <div className="panel-heading activity-heading">
-              <div><p className="eyebrow">03 / LIVE FEED</p><h2 id="activity-heading">Activity</h2></div>
-              <span className="activity-count">{activity.length} events</span>
-            </div>
-            {activity.length === 0 ? (
-              <p className="quiet-copy">Engine acknowledgements and workflow dispatches will appear here.</p>
-            ) : (
-              <ol className="activity-list" aria-live="polite">
-                {activity.map((item) => (
-                  <li className="activity-item" key={item.id}>
-                    <span className={`activity-mark activity-${item.kind}`} aria-hidden="true" />
-                    <span>{item.label}</span>
-                    <time>{item.time}</time>
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
-        </section>
-      </main>
-      <footer className="app-footer"><span>MANTRA FE</span><span>VOICE → MIP → WORKFLOW</span></footer>
-    </div>
+    <AppLayout
+      header={
+        <AppHeader
+          connectionStatus={connectionStatus}
+          sessionState={sessionState}
+          engineUrl={engineUrl}
+          autoConnect={autoConnect}
+          onEngineUrlChange={setEngineUrl}
+          onConnect={handleManualConnect}
+          onDisconnect={handleManualDisconnect}
+          onAutoConnectChange={setAutoConnect}
+        />
+      }
+      voicePanel={
+        <VoiceControlPanel
+          wakePhrase={wakePhrase}
+          language={language}
+          recognitionEngine={recognitionEngine}
+          whisperModel={whisperModel}
+          recognitionStatusLabel={recognitionStatusLabel}
+          voiceStatus={voiceStatus}
+          voiceStatusLabel={voiceStatusLabel}
+          isRecording={isRecording}
+          speakDisabled={!hydrated || (!isRecording && (!recognitionInitialized || recognitionStatus !== "ready" || voiceStatus === "processing"))}
+          wakeEnabled={wakeEnabled}
+          autoListen={autoListen}
+          speakResponses={speakResponses}
+          partialTranscript={partialTranscript}
+          finalTranscript={finalTranscript}
+          typedCommand={typedCommand}
+          onWakePhraseChange={setWakePhrase}
+          onLanguageChange={setLanguage}
+          onRecognitionEngineChange={handleRecognitionEngineChange}
+          onWhisperModelChange={handleWhisperModelChange}
+          onSpeak={isRecording ? stopSpeaking : () => startSpeaking()}
+          onWakeEnabledChange={handleWakeEnabledChange}
+          onAutoListenChange={handleAutoListenChange}
+          onSpeakResponsesChange={setSpeakResponses}
+          onTypedCommandChange={setTypedCommand}
+          onTypedCommandSubmit={handleTypedCommandSubmit}
+        />
+      }
+      midiPanel={
+        <MidiInputPanel
+          midiReady={midiReady}
+          midiInputs={midiInputs}
+          midiOutputs={midiOutputs}
+          selectedMidiInput={selectedMidiInput}
+          midiNote={midiNote}
+          learningMidi={learningMidi}
+          onSelectInput={setSelectedMidiInput}
+          onLearnKey={handleLearnMidi}
+          onEnableMidi={() => void enableMidi()}
+        />
+      }
+      error={error}
+      workflowBuilder={
+        <WorkflowBuilder
+          workflows={workflows}
+          selectedWorkflowId={selectedWorkflowId}
+          midiOutputs={midiOutputs}
+          onCreate={createNewWorkflow}
+          onSelect={setSelectedWorkflowId}
+          onUpdateWorkflow={updateWorkflow}
+          onDeleteWorkflow={deleteWorkflow}
+          onAddAction={addWorkflowAction}
+          onUpdateAction={updateWorkflowAction}
+          onDeleteAction={deleteWorkflowAction}
+          onDuplicateAction={duplicateWorkflowAction}
+          onMoveAction={moveAction}
+        />
+      }
+      activityFeed={<ActivityFeed activity={activity} />}
+    />
   );
 }
