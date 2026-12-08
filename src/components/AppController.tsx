@@ -148,6 +148,7 @@ export default function AppController() {
   const [wakeEnabled, setWakeEnabled] = useState(false);
   const [autoListen, setAutoListen] = useState(false);
   const [autoConnect, setAutoConnect] = useState(false);
+  const [continuousListening, setContinuousListening] = useState(false);
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus>("idle");
   const [isRecording, setIsRecording] = useState(false);
   const [partialTranscript, setPartialTranscript] = useState("");
@@ -241,6 +242,7 @@ export default function AppController() {
         feedbackDelivery?: string;
         autoConnect?: boolean;
         autoListen?: boolean;
+        continuousListening?: boolean;
       } | null;
       if (preferences?.wakePhrase && WAKE_PHRASES.includes(preferences.wakePhrase)) {
         setWakePhrase(preferences.wakePhrase);
@@ -267,6 +269,9 @@ export default function AppController() {
         setAutoListen(preferences.autoListen);
         setWakeEnabled(preferences.autoListen);
       }
+      if (typeof preferences?.continuousListening === "boolean") {
+        setContinuousListening(preferences.continuousListening);
+      }
     } catch {
       storage.removeItem(PREFERENCES_STORAGE_KEY);
     }
@@ -287,9 +292,10 @@ export default function AppController() {
       feedbackLevel,
       feedbackDelivery,
       autoConnect,
-      autoListen
+      autoListen,
+      continuousListening,
     }));
-  }, [autoConnect, autoListen, engineUrl, feedbackDelivery, feedbackLevel, hydrated, language, midiNote, recognitionEngine, wakePhrase, whisperModel, workflows]);
+  }, [autoConnect, autoListen, continuousListening, engineUrl, feedbackDelivery, feedbackLevel, hydrated, language, midiNote, recognitionEngine, wakePhrase, whisperModel, workflows]);
 
   useEffect(() => {
     const region = feedbackRegionRef.current;
@@ -825,8 +831,8 @@ export default function AppController() {
     let recognition: SpeechRecognitionEngine;
     try {
       recognition = recognitionEngine === "whisper"
-        ? new WhisperRecognitionService({ model: whisperModel, getLastIntent: () => lastIntentRef.current })
-        : new RecognitionService({ lang: webSpeechLanguage ?? "en-US" });
+        ? new WhisperRecognitionService({ model: whisperModel, getLastIntent: () => lastIntentRef.current, continuousListening })
+        : new RecognitionService({ lang: webSpeechLanguage ?? "en-US", continuousListening });
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Web Speech API is not available";
       setError(message);
@@ -844,7 +850,11 @@ export default function AppController() {
       setIsRecording(false);
       void processTranscriptRef.current(input).finally(() => {
         processingSpeechRef.current = false;
-        if (wakeEnabledRef.current) {
+        if (continuousListening && recognitionRef.current) {
+          void recognitionRef.current.start().catch(() => {});
+          setVoiceStatus("recording");
+          setIsRecording(true);
+        } else if (wakeEnabledRef.current) {
           wakeRef.current?.start();
           setVoiceStatus("preparing");
         } else {
@@ -903,7 +913,7 @@ export default function AppController() {
       recognition.dispose();
       if (recognitionRef.current === recognition) recognitionRef.current = null;
     };
-  }, [hydrated, recognitionEngine, webSpeechLanguage, whisperModel]);
+  }, [hydrated, recognitionEngine, webSpeechLanguage, whisperModel, continuousListening]);
 
   useEffect(() => {
     if (!wakeEnabled) {
