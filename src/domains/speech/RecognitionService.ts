@@ -2,6 +2,7 @@ import { TinyEmitter } from '@/domains/shared/TinyEmitter';
 import type { RecognitionEvents, SpeechRecognitionEngine } from '@/domains/speech/SpeechRecognitionEngine';
 import type { RecognitionSegment } from 'mantra-engine';
 import { SilenceDetector } from './SilenceDetector';
+import { AudioCueService } from '@/domains/audio/AudioCueService';
 
 type SpeechRecCtor = new () => SpeechRecognition;
 
@@ -38,12 +39,16 @@ export class RecognitionService implements SpeechRecognitionEngine {
   private startRequest = 0;
   private starting = false;
   private readonly detector: SilenceDetector;
+  private readonly audioCues: AudioCueService;
+  private continuousListening = false;
 
-  constructor(opts: { lang?: string; continuous?: boolean; silenceMs?: number } = {}) {
+  constructor(opts: { lang?: string; continuous?: boolean; silenceMs?: number; continuousListening?: boolean } = {}) {
     const RecCtor = getSpeechRecCtor();
     if (!RecCtor) throw new Error('Web Speech API not supported in this browser');
 
     this.detector = new SilenceDetector(opts.silenceMs);
+    this.audioCues = new AudioCueService();
+    this.continuousListening = opts.continuousListening ?? false;
     this.rec = new RecCtor();
     this.rec.lang = opts.lang ?? 'en-US';
     this.rec.continuous = opts.continuous ?? true;
@@ -172,6 +177,7 @@ export class RecognitionService implements SpeechRecognitionEngine {
       this.processor = processor;
       await context.resume();
       if (this.disposed || request !== this.startRequest) return;
+      void this.audioCues.playListeningStart().catch(() => {});
       this.rec.start();
       this.nativeActive = true;
       this.listening = true;
@@ -201,6 +207,7 @@ export class RecognitionService implements SpeechRecognitionEngine {
     }
     this.listening = false;
     this.clearTimers();
+    void this.audioCues.playListeningStop().catch(() => {});
     if (this.nativeActive) {
       this.stopping = true;
       this.emitter.emit('status', { state: 'transcribing' });
@@ -225,6 +232,7 @@ export class RecognitionService implements SpeechRecognitionEngine {
     this.rec.onspeechend = null;
     if (this.nativeActive) this.rec.stop();
     this.nativeActive = false;
+    this.audioCues.dispose();
   }
 
   private transcript() {
@@ -260,6 +268,7 @@ export class RecognitionService implements SpeechRecognitionEngine {
     this.listening = false;
     this.clearTimers();
     this.teardownAudio();
+    void this.audioCues.playError().catch(() => {});
     this.emitter.emit('error', error);
     this.emitter.emit('status', { state: 'error' });
   }

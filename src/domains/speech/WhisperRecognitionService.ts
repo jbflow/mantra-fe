@@ -6,6 +6,7 @@ import type {
 } from '@/domains/speech/SpeechRecognitionEngine';
 import { mipSchemaV0_3, type Intent } from 'musical-intent-protocol';
 import { SilenceDetector } from './SilenceDetector';
+import { AudioCueService } from '@/domains/audio/AudioCueService';
 
 type Transcriber = (
   audio: Float32Array,
@@ -121,6 +122,7 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
   private chunks: Float32Array[] = [];
   private hasVoice = false;
   private readonly detector: SilenceDetector;
+  private readonly audioCues: AudioCueService;
   private silenceReached = false;
   private busy = false;
   private active = false;
@@ -129,9 +131,12 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
   private disposed = false;
   private finalizing = false;
   private starting = false;
+  private continuousListening = false;
 
-  constructor(private readonly options: { model: WhisperModelId; getLastIntent?: () => Intent | undefined; silenceMs?: number }) {
+  constructor(private readonly options: { model: WhisperModelId; getLastIntent?: () => Intent | undefined; silenceMs?: number; continuousListening?: boolean }) {
     this.detector = new SilenceDetector(options.silenceMs);
+    this.audioCues = new AudioCueService();
+    this.continuousListening = options.continuousListening ?? false;
   }
 
   on = this.emitter.on;
