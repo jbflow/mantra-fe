@@ -1,4 +1,4 @@
-import AppController from "@/components/AppController";
+import AppController from "@/components/app/AppController";
 
 export default function Home() {
   return <AppController />;

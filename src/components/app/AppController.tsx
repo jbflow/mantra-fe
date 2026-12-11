@@ -1,0 +1,148 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { MantraEngine } from "mantra-engine";
+import ActivityFeed from "@/components/activity/ActivityFeed";
+import MidiInputPanel from "@/components/midi/MidiInputPanel";
+import VoiceControlPanel from "@/components/voice/VoiceControlPanel";
+import WorkflowBuilder from "@/components/workflows/WorkflowBuilder";
+import { processTranscript } from "@/domains/commands/processTranscript";
+import { WorkflowRunner } from "@/domains/workflows/WorkflowRunner";
+import { useAnnouncements, useFeedback } from "@/hooks/useFeedback";
+import { useLiveSession } from "@/hooks/useLiveSession";
+import { useMidi } from "@/hooks/useMidi";
+import { usePreferences } from "@/hooks/usePreferences";
+import { useReport } from "@/hooks/useReport";
+import { useVoice } from "@/hooks/useVoice";
+import { useWorkflows } from "@/hooks/useWorkflows";
+import AppHeader from "./AppHeader";
+import AppLayout from "./AppLayout";
+
+/** Composes the application: each hook owns one concern and AppController only wires them together. */
+export default function AppController() {
+  const [engine] = useState(() => new MantraEngine());
+  const { preferences, hydrated, update } = usePreferences();
+  const { report, errorState, error, activity } = useReport();
+  const workflows = useWorkflows();
+  const feedback = useFeedback(preferences.feedbackLevel, preferences.feedbackDelivery);
+  const live = useLiveSession({
+    engineUrl: preferences.engineUrl,
+    enabled: hydrated,
+    autoConnect: preferences.autoConnect,
+    engine,
+    report,
+    onFeedback: feedback.emit
+  });
+  useAnnouncements(feedback.emit, errorState, live.status);
+
+  // MIDI triggers capture, and capture is started by the voice pipeline, which in turn depends on MIDI
+  // output for workflows; the ref breaks that cycle.
+  const startSpeakingRef = useRef<() => void>(() => undefined);
+  const midi = useMidi({
+    report,
+    triggerNote: preferences.midiNote,
+    onTriggerNoteChange: (midiNote) => update({ midiNote }),
+    onTrigger: () => startSpeakingRef.current()
+  });
+
+  const [runner] = useState(() => new WorkflowRunner(() => midi.getOutput(), report));
+
+  const voice = useVoice({
+    enabled: hydrated,
+    preferences,
+    update,
+    report,
+    getLastIntent: () => live.getSession()?.lastIntent,
+    processInput: (input, lifecycle) => processTranscript(input, {
+      getSession: live.getSession,
+      engine,
+      runner,
+      getWorkflows: workflows.getWorkflows,
+      report
+    }, lifecycle)
+  });
+  startSpeakingRef.current = () => voice.startSpeaking();
+
+  return (
+    <AppLayout
+      header={
+        <AppHeader
+          connectionStatus={live.status}
+          sessionState={live.sessionState}
+          engineUrl={preferences.engineUrl}
+          autoConnect={preferences.autoConnect}
+          onEngineUrlChange={(engineUrl) => update({ engineUrl })}
+          onConnect={() => void live.connect()}
+          onDisconnect={live.disconnect}
+          onAutoConnectChange={(autoConnect) => update({ autoConnect })}
+        />
+      }
+      voicePanel={
+        <VoiceControlPanel
+          wakePhrase={preferences.wakePhrase}
+          language={preferences.language}
+          recognitionEngine={preferences.recognitionEngine}
+          whisperModel={preferences.whisperModel}
+          recognitionStatusLabel={voice.recognitionStatusLabel}
+          voiceStatus={voice.voiceStatus}
+          voiceStatusLabel={voice.voiceStatusLabel}
+          isRecording={voice.isRecording}
+          speakDisabled={voice.speakDisabled}
+          wakeEnabled={voice.wakeEnabled}
+          autoListen={preferences.autoListen}
+          continuousListening={preferences.continuousListening}
+          feedbackLevel={preferences.feedbackLevel}
+          feedbackDelivery={preferences.feedbackDelivery}
+          speechOutputSupported={feedback.speechOutputSupported}
+          partialTranscript={voice.partialTranscript}
+          finalTranscript={voice.finalTranscript}
+          typedCommand={voice.typedCommand}
+          onWakePhraseChange={(wakePhrase) => update({ wakePhrase })}
+          onLanguageChange={(language) => update({ language })}
+          onRecognitionEngineChange={voice.changeRecognitionEngine}
+          onWhisperModelChange={voice.changeWhisperModel}
+          onSpeak={voice.toggleSpeaking}
+          onWakeEnabledChange={voice.changeWakeEnabled}
+          onAutoListenChange={voice.changeAutoListen}
+          onContinuousListeningChange={(continuousListening) => update({ continuousListening })}
+          onFeedbackLevelChange={(feedbackLevel) => update({ feedbackLevel })}
+          onFeedbackDeliveryChange={(feedbackDelivery) => update({ feedbackDelivery })}
+          onTypedCommandChange={voice.setTypedCommand}
+          onTypedCommandSubmit={voice.submitTypedCommand}
+        />
+      }
+      midiPanel={
+        <MidiInputPanel
+          midiReady={midi.ready}
+          midiInputs={midi.inputs}
+          midiOutputs={midi.outputs}
+          selectedMidiInput={midi.selectedInput}
+          midiNote={preferences.midiNote}
+          learningMidi={midi.learning}
+          onSelectInput={midi.setSelectedInput}
+          onLearnKey={midi.toggleLearning}
+          onEnableMidi={() => void midi.enable()}
+        />
+      }
+      error={error}
+      workflowBuilder={
+        <WorkflowBuilder
+          workflows={workflows.workflows}
+          selectedWorkflowId={workflows.selectedWorkflowId}
+          midiOutputs={midi.outputs}
+          onCreate={workflows.create}
+          onSelect={workflows.select}
+          onUpdateWorkflow={workflows.update}
+          onDeleteWorkflow={workflows.remove}
+          onAddAction={workflows.addAction}
+          onUpdateAction={workflows.updateAction}
+          onDeleteAction={workflows.deleteAction}
+          onDuplicateAction={workflows.duplicateAction}
+          onMoveAction={workflows.moveAction}
+        />
+      }
+      activityFeed={<ActivityFeed activity={activity} />}
+      feedbackRegion={<div ref={feedback.regionRef} className="visually-hidden" role="status" aria-live="polite" aria-atomic="true" />}
+    />
+  );
+}
