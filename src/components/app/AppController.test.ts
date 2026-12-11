@@ -10,6 +10,7 @@ const speech = vi.hoisted(() => ({
   status: undefined as ((status: { state: "ready" | "listening" | "error" }) => void) | undefined,
   error: undefined as ((error: Error) => void) | undefined,
   initialize: vi.fn(async () => undefined),
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   start: vi.fn(async (_options?: { initialSilenceTimeoutMs?: number }) => undefined),
   dispose: vi.fn(),
 }));

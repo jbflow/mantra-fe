@@ -1,4 +1,4 @@
-export type ActivityItem = { id: string; label: string; time: string; kind: "sent" | "received" | "error" | "midi" };
+import type { ActivityItem } from "@/domains/activity";
 
 type Props = { activity: ActivityItem[] };
 

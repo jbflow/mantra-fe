@@ -1,6 +1,6 @@
+import type { ConnectionStatus } from "@/domains/session/types";
 import type { DawSessionState } from "@/domains/websocket";
 
-export type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error";
 
 type Props = {
   connectionStatus: ConnectionStatus;

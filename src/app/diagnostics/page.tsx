@@ -119,7 +119,7 @@ export default function Diagnostics() {
           {isWakeTesting ? 'Stop Wake Test' : 'Start Wake Test'}
         </button>
         <p style={{ fontSize: '0.9rem', color: '#666' }}>
-          Will listen for "bumblebee" using Web Speech API
+          Will listen for &quot;bumblebee&quot; using Web Speech API
         </p>
       </section>
 
@@ -160,8 +160,8 @@ export default function Diagnostics() {
       <section style={{ background: '#f0f7ff', padding: '1rem', borderRadius: '4px' }}>
         <h3>How to test:</h3>
         <ol>
-          <li>Click "Start Wake Test" and say "bumblebee" into your microphone</li>
-          <li>Click "Start Speech Test" and say a command like "play" or "set tempo to 120"</li>
+          <li>Click &quot;Start Wake Test&quot; and say &quot;bumblebee&quot; into your microphone</li>
+          <li>Click &quot;Start Speech Test&quot; and say a command like &quot;play&quot; or &quot;set tempo to 120&quot;</li>
           <li>Check the transcript and NLP result below</li>
         </ol>
         <p><strong>Requirements:</strong></p>

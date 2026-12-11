@@ -3,7 +3,7 @@ declare module 'bumblebee-hotword' {
 
   class Bumblebee extends EventEmitter {
     constructor();
-    addHotword(name: string, data?: any, sensitivity?: number): void;
+    addHotword(name: string, data?: unknown, sensitivity?: number): void;
     setHotword(word: string | null): void;
     setSensitivity(sensitivity: number): void;
     setWorkersPath(path: string): void;

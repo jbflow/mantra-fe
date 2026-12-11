@@ -1,3 +1,5 @@
+import { isMidiMessage, type MidiMessageType } from "@/domains/midi/messages";
+
 export type TextWorkflowAction = {
 	id: string;
 	type: "text";
@@ -8,7 +10,7 @@ export type MidiWorkflowAction = {
 	id: string;
 	type: "midi";
 	port: string;
-	message: "note_on" | "note_off" | "control_change" | "program_change";
+	message: MidiMessageType;
 	channel: number;
 	data: number;
 	value: number;
@@ -49,12 +51,6 @@ export const createWorkflow = (trigger = "New voice command"): Workflow => ({
 	enabled: true,
 	actions: []
 });
-
-const isMidiMessage = (value: unknown): value is MidiWorkflowAction["message"] =>
-	value === "note_on" ||
-	value === "note_off" ||
-	value === "control_change" ||
-	value === "program_change";
 
 const isWorkflowAction = (value: unknown): value is WorkflowAction => {
 	if (!value || typeof value !== "object") return false;
@@ -114,4 +110,37 @@ export const moveWorkflowAction = <T>(actions: T[], index: number, offset: -1 | 
 	const reordered = [...actions];
 	[reordered[index], reordered[destination]] = [reordered[destination], reordered[index]];
 	return reordered;
+};
+
+export const updateWorkflowById = (
+	workflows: Workflow[],
+	id: string,
+	change: (workflow: Workflow) => Workflow
+): Workflow[] => workflows.map((workflow) => (workflow.id === id ? change(workflow) : workflow));
+
+export const appendWorkflowAction = (workflow: Workflow, action: WorkflowAction): Workflow => ({
+	...workflow,
+	actions: [...workflow.actions, action]
+});
+
+export const removeWorkflowAction = (workflow: Workflow, actionId: string): Workflow => ({
+	...workflow,
+	actions: workflow.actions.filter((action) => action.id !== actionId)
+});
+
+export const updateWorkflowAction = (
+	workflow: Workflow,
+	actionId: string,
+	update: (action: WorkflowAction) => WorkflowAction
+): Workflow => ({
+	...workflow,
+	actions: workflow.actions.map((action) => (action.id === actionId ? update(action) : action))
+});
+
+export const duplicateWorkflowAction = (workflow: Workflow, actionId: string): Workflow => {
+	const index = workflow.actions.findIndex((action) => action.id === actionId);
+	if (index < 0) return workflow;
+	const actions = [...workflow.actions];
+	actions.splice(index + 1, 0, { ...workflow.actions[index], id: makeId() } as WorkflowAction);
+	return { ...workflow, actions };
 };

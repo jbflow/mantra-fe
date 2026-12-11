@@ -2,6 +2,12 @@ import { TinyEmitter } from '@/domains/shared/TinyEmitter';
 
 type WakeEvents = { wake: string; ready: undefined; error: Error };
 
+type BumblebeeListen = {
+  (event: 'hotword', callback: (hotword: string) => void): void;
+  (event: 'error', callback: (error: Error) => void): void;
+  (event: 'analyser', callback: () => void): void;
+};
+
 type BumblebeeInstance = {
   addHotword: (name: string) => void;
   setHotword: (name: string | null) => void;
@@ -9,8 +15,8 @@ type BumblebeeInstance = {
   setWorkersPath: (path: string) => void;
   start: () => void;
   stop: () => void;
-  on: (event: string, callback: (data: any) => void) => void;
-  off: (event: string, callback: (data: any) => void) => void;
+  on: BumblebeeListen;
+  off: BumblebeeListen;
 };
 
 type WakeOptions = {
