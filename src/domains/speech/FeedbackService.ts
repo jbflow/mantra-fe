@@ -5,7 +5,7 @@ import { TtsService } from "./TtsService";
 export type FeedbackLevel = "none" | "minimal" | "detailed";
 export type FeedbackDelivery = "off" | "aria" | "web-speech";
 
-type FeedbackEvent =
+export type FeedbackEvent =
   | { type: "result"; intent?: Intent; status: "ok" | "error"; details: unknown }
   | { type: "error"; message: string }
   | { type: "connection"; status: "connected" | "disconnected" | "reconnecting" };
