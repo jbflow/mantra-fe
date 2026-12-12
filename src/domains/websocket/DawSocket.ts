@@ -1,4 +1,12 @@
 import { TinyEmitter } from "@/domains/shared/TinyEmitter";
+import {
+  createDeviceCredential,
+  exportPublicKey,
+  IndexedDbDeviceCredentialStore,
+  signChallenge,
+  type DeviceCredential,
+  type DeviceCredentialStore
+} from "./DeviceCredentials";
 import type { DawMessage, DawRequest } from "./MessageTypes";
 
 /**
@@ -11,37 +19,9 @@ type Events = {
   error: Error;
 };
 
-const AUTH_VERSION = 1;
+const AUTH_VERSION = 2;
 const AUTH_TIMEOUT_MS = 5_000;
 const HEX_64 = /^[0-9a-f]{64}$/;
-const encoder = new TextEncoder();
-
-const randomHex = (bytes = 32) => {
-  const value = new Uint8Array(bytes);
-  globalThis.crypto.getRandomValues(value);
-  return Array.from(value, (byte) => byte.toString(16).padStart(2, "0")).join("");
-};
-
-const hmacProof = async (token: string, message: string) => {
-  const key = await globalThis.crypto.subtle.importKey(
-    "raw",
-    encoder.encode(token),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const signature = await globalThis.crypto.subtle.sign("HMAC", key, encoder.encode(message));
-  return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
-};
-
-const constantTimeEqual = (left: string, right: string) => {
-  if (left.length !== right.length) return false;
-  let difference = 0;
-  for (let index = 0; index < left.length; index += 1) {
-    difference |= left.charCodeAt(index) ^ right.charCodeAt(index);
-  }
-  return difference === 0;
-};
 
 /**
  * DawSocket manages a resilient WebSocket connection that automatically rotates ports
@@ -54,9 +34,17 @@ export class DawSocket {
   private retryTimer?: ReturnType<typeof setTimeout>;
   private stopped = true;
   private authenticated = false;
+  private authenticationRequestSent = false;
   private authTimer?: ReturnType<typeof setTimeout>;
   private connectionPromise?: Promise<void>;
   private pendingConnection?: { resolve: () => void; reject: (error: Error) => void };
+  private pendingCredential?: DeviceCredential;
+  private pendingRevocation?: {
+    deviceId: string;
+    resolve: () => void;
+    reject: (error: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  };
 
   /**
    * Create a new DawSocket instance.
@@ -70,7 +58,9 @@ export class DawSocket {
     private startPort = 39031,
     private endPort = 39038,
     private retryMs = 10_000,
-    private pairingToken = ""
+    private pairingCode = "",
+    private rememberDevice = false,
+    private credentialStore: DeviceCredentialStore = new IndexedDbDeviceCredentialStore()
   ) {
     this.port = startPort;
   }
@@ -104,10 +94,41 @@ export class DawSocket {
     const ws = this.ws;
     this.ws = undefined;
     this.authenticated = false;
-    this.expectedServerProof = undefined;
+    this.authenticationRequestSent = false;
+    this.pendingCredential = undefined;
     this.clearAuthTimer();
+    this.rejectPendingRevocation(new Error("Connection closed before device revocation was confirmed"));
     this.rejectPendingConnection(new Error("WebSocket disconnected before connecting"));
     ws?.close();
+  }
+
+  /** Revoke this browser's remembered credential on Live and remove its local private key. */
+  async forgetDevice() {
+    const credential = await this.credentialStore.load();
+    const ws = this.ws;
+    if (credential) {
+      if (!this.authenticated || ws?.readyState !== WebSocket.OPEN) {
+        throw new Error("Connect to Ableton Live before forgetting this device");
+      }
+      if (this.pendingRevocation) throw new Error("Device revocation is already in progress");
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(() => this.rejectPendingRevocation(
+          new Error("Ableton Live did not confirm device revocation")
+        ), AUTH_TIMEOUT_MS);
+        this.pendingRevocation = { deviceId: credential.deviceId, resolve, reject, timer };
+        try {
+          ws.send(JSON.stringify({
+            type: "revoke_device",
+            version: AUTH_VERSION,
+            device_id: credential.deviceId
+          }));
+        } catch (cause) {
+          this.rejectPendingRevocation(cause instanceof Error ? cause : new Error("Device revocation failed"));
+        }
+      });
+    }
+    await this.credentialStore.clear();
+    this.disconnect();
   }
 
   /** Send a request using the remote script's JSON protocol. */
@@ -136,7 +157,8 @@ export class DawSocket {
     }
     this.ws = ws;
     this.authenticated = false;
-    this.expectedServerProof = undefined;
+    this.authenticationRequestSent = false;
+    this.pendingCredential = undefined;
 
     ws.onopen = () => {
       if (this.ws !== ws) return;
@@ -154,29 +176,46 @@ export class DawSocket {
           await this.handleAuthenticationMessage(ws, parsed);
           return;
         }
+        if (
+          parsed.type === "device_revoked"
+          && parsed.version === AUTH_VERSION
+          && this.pendingRevocation
+          && parsed.device_id === this.pendingRevocation.deviceId
+        ) {
+          const pending = this.pendingRevocation;
+          this.pendingRevocation = undefined;
+          clearTimeout(pending.timer);
+          this.stopped = true;
+          pending.resolve();
+          return;
+        }
         this.emitter.emit("message", parsed as DawMessage);
       } catch (cause) {
         const error = cause instanceof Error ? cause : new Error("Invalid WebSocket message");
         if (this.authenticated) this.emitter.emit("error", error);
-        else this.failAuthentication(ws, error);
+        else this.failAuthentication(ws, error, true);
       }
     };
 
     ws.onerror = () => {
       if (this.ws !== ws) return;
-      this.emitter.emit("error", new Error("WebSocket error"));
+      if (this.authenticated) this.emitter.emit("error", new Error("WebSocket error"));
     };
 
     ws.onclose = (e) => {
       if (this.ws !== ws) return;
       console.warn(`[WS] disconnected (${e.code})`);
+      const wasAuthenticated = this.authenticated;
       this.ws = undefined;
       this.authenticated = false;
-      this.expectedServerProof = undefined;
+      this.authenticationRequestSent = false;
+      this.pendingCredential = undefined;
       this.clearAuthTimer();
-      this.rejectPendingConnection(new Error("Unable to connect to Ableton Live; retrying."));
-      this.emitter.emit("disconnected", { code: e.code, reason: e.reason });
-      if (!this.stopped) this.rotatePortAndRetry();
+      this.rejectPendingRevocation(new Error("Connection closed before device revocation was confirmed"));
+      if (!this.stopped) {
+        this.emitter.emit("disconnected", { code: e.code, reason: e.reason });
+        this.rotatePortAndRetry(!wasAuthenticated);
+      }
     };
   }
 
@@ -195,40 +234,78 @@ export class DawSocket {
         message.version !== AUTH_VERSION
         || typeof message.nonce !== "string"
         || !HEX_64.test(message.nonce)
-        || !this.pairingToken.trim()
       ) {
-        throw new Error("Missing or invalid Ableton pairing token");
+        throw new Error("Invalid Ableton Live authentication challenge");
       }
-      const serverNonce = message.nonce;
-      const clientNonce = randomHex();
-      const proof = await hmacProof(
-        this.pairingToken.trim(),
-        `client:${serverNonce}:${clientNonce}`
-      );
-      const serverProof = await hmacProof(
-        this.pairingToken.trim(),
-        `server:${serverNonce}:${clientNonce}`
-      );
+      const hasPairingCode = /^\d{4}$/u.test(this.pairingCode.trim());
+      let credential: DeviceCredential | undefined;
+      try {
+        credential = await this.credentialStore.load();
+      } catch (cause) {
+        if (!hasPairingCode || this.rememberDevice) {
+          throw new Error(
+            `Remembered-device storage is unavailable: ${cause instanceof Error ? cause.message : String(cause)}`
+          );
+        }
+      }
       if (this.ws !== ws || this.authenticated) return;
-      this.expectedServerProof = serverProof;
+      if (credential) {
+        ws.send(JSON.stringify({
+          type: "device_auth",
+          version: AUTH_VERSION,
+          device_id: credential.deviceId,
+          signature: await signChallenge(credential.keyPair.privateKey, message.nonce)
+        }));
+        this.authenticationRequestSent = true;
+        return;
+      }
+      if (!hasPairingCode) {
+        throw new Error("Enter the four-digit pairing code shown in Ableton Live");
+      }
+      if (this.rememberDevice) {
+        const pending = await createDeviceCredential();
+        this.pendingCredential = pending;
+        ws.send(JSON.stringify({
+          type: "pair_request",
+          version: AUTH_VERSION,
+          code: this.pairingCode.trim(),
+          remember: true,
+          device_id: pending.deviceId,
+          public_key: await exportPublicKey(pending.keyPair.publicKey)
+        }));
+        this.authenticationRequestSent = true;
+        return;
+      }
       ws.send(JSON.stringify({
-        type: "auth_response",
+        type: "pair_request",
         version: AUTH_VERSION,
-        nonce: clientNonce,
-        proof
+        code: this.pairingCode.trim(),
+        remember: false
       }));
+      this.authenticationRequestSent = true;
       return;
+    }
+    if (message.type === "auth_error" && !this.authenticated) {
+      if (message.code === "unknown_device" || message.code === "invalid_signature") {
+        await this.credentialStore.clear();
+      }
+      throw new Error(
+        message.code === "unknown_device" || message.code === "invalid_signature"
+          ? "This device is no longer trusted. Enter a new pairing code from Ableton Live."
+          : "Ableton Live rejected authentication"
+      );
     }
     if (
       message.type === "auth_ok"
       && message.version === AUTH_VERSION
-      && typeof message.proof === "string"
-      && HEX_64.test(message.proof)
-      && this.expectedServerProof !== undefined
-      && constantTimeEqual(message.proof, this.expectedServerProof)
+      && this.authenticationRequestSent
     ) {
-      this.expectedServerProof = undefined;
+      if (this.pendingCredential) {
+        await this.credentialStore.save(this.pendingCredential);
+        this.pendingCredential = undefined;
+      }
       this.authenticated = true;
+      this.authenticationRequestSent = false;
       this.clearAuthTimer();
       this.emitter.emit("connected", undefined);
       this.pendingConnection?.resolve();
@@ -239,12 +316,12 @@ export class DawSocket {
     throw new Error("The WebSocket server could not be authenticated as Mantra");
   }
 
-  private expectedServerProof?: string;
-
-  private failAuthentication(ws: WebSocket, error: Error) {
+  private failAuthentication(ws: WebSocket, error: Error, stopRetry = false) {
     if (this.ws !== ws) return;
+    if (stopRetry) this.stopped = true;
     this.authenticated = false;
-    this.expectedServerProof = undefined;
+    this.authenticationRequestSent = false;
+    this.pendingCredential = undefined;
     this.clearAuthTimer();
     this.emitter.emit("error", error);
     this.rejectPendingConnection(error);
@@ -261,9 +338,9 @@ export class DawSocket {
   /**
    * Rotate to the next port and schedule a reconnect after `retryMs`.
    */
-  private rotatePortAndRetry() {
+  private rotatePortAndRetry(rotate = true) {
     if (this.stopped || this.retryTimer !== undefined) return;
-    this.port = this.port < this.endPort ? this.port + 1 : this.startPort;
+    if (rotate) this.port = this.port < this.endPort ? this.port + 1 : this.startPort;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
       this.open();
@@ -274,5 +351,13 @@ export class DawSocket {
     this.pendingConnection?.reject(error);
     this.pendingConnection = undefined;
     this.connectionPromise = undefined;
+  }
+
+  private rejectPendingRevocation(error: Error) {
+    const pending = this.pendingRevocation;
+    if (!pending) return;
+    this.pendingRevocation = undefined;
+    clearTimeout(pending.timer);
+    pending.reject(error);
   }
 }

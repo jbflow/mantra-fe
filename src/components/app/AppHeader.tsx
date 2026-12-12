@@ -5,19 +5,16 @@ import type { DawSessionState } from "@/domains/websocket";
 type Props = {
   connectionStatus: ConnectionStatus;
   sessionState: DawSessionState | null;
-  engineUrl: string;
-  pairingToken: string;
-  autoConnect: boolean;
-  onEngineUrlChange: (value: string) => void;
-  onPairingTokenChange: (value: string) => void;
+  pairingCode: string;
+  onPairingCodeChange: (value: string) => void;
+  onForgetDevice: () => void;
   onConnect: () => void;
   onDisconnect: () => void;
-  onAutoConnectChange: (value: boolean) => void;
 };
 
 export default function AppHeader({
-  connectionStatus, sessionState, engineUrl, pairingToken, autoConnect,
-  onEngineUrlChange, onPairingTokenChange, onConnect, onDisconnect, onAutoConnectChange
+  connectionStatus, sessionState, pairingCode, onPairingCodeChange, onForgetDevice, onConnect,
+  onDisconnect
 }: Props) {
   return (
     <header className="topbar">
@@ -39,24 +36,24 @@ export default function AppHeader({
         </div>
       )}
       <div className="endpoint-control">
-        <label htmlFor="engine-url">Ableton WebSocket</label>
-        <input id="engine-url" value={engineUrl} onChange={(event) => onEngineUrlChange(event.target.value)} />
-        <label htmlFor="pairing-token">Pairing token</label>
+        <label htmlFor="pairing-code">Pairing code</label>
         <input
-          id="pairing-token"
-          type="password"
+          id="pairing-code"
+          inputMode="numeric"
+          pattern="[0-9]{4}"
+          maxLength={4}
           autoComplete="off"
-          value={pairingToken}
-          onChange={(event) => onPairingTokenChange(event.target.value)}
+          placeholder="4 digits"
+          value={pairingCode}
+          onChange={(event) => onPairingCodeChange(event.target.value.replace(/\D/gu, "").slice(0, 4))}
         />
         <button className="button button-dark" type="button" onClick={onConnect} disabled={connectionStatus === "connecting"}>
           {connectionStatus === "connecting" ? "Connecting…" : connectionStatus === "connected" ? "Reconnect" : "Connect"}
         </button>
         <button className="button button-secondary" type="button" onClick={onDisconnect} disabled={connectionStatus === "disconnected"}>Disconnect</button>
-        <label className="toggle-label">
-          <input type="checkbox" checked={autoConnect} onChange={(event) => onAutoConnectChange(event.target.checked)} />
-          <span>Auto-connect to Ableton Live on startup</span>
-        </label>
+        <button className="button button-secondary" type="button" onClick={onForgetDevice}>
+          Forget this device
+        </button>
       </div>
     </header>
   );

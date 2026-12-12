@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import type { RecognitionInput } from "mantra-engine";
+import { IndexedDbDeviceCredentialStore, type DeviceCredential } from "@/domains/websocket/DeviceCredentials";
 
 /**
  * Shared fakes for `AppController`'s speech/TTS dependencies and the Ableton WebSocket, used by
@@ -36,27 +37,8 @@ export const emptyState = {
   is_playing: false, record_mode: false, loop: false,
 };
 
-const PAIRING_TOKEN = "test-pairing-token";
+const PAIRING_CODE = "1234";
 const SERVER_NONCE = "11".repeat(32);
-
-const serverProof = async (clientNonce: string) => {
-  const key = await globalThis.crypto.subtle.importKey(
-    "raw",
-    new TextEncoder().encode(PAIRING_TOKEN),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
-  const signature = await globalThis.crypto.subtle.sign(
-    "HMAC",
-    key,
-    new TextEncoder().encode(`server:${SERVER_NONCE}:${clientNonce}`)
-  );
-  return Array.from(
-    new Uint8Array(signature),
-    (byte) => byte.toString(16).padStart(2, "0")
-  ).join("");
-};
 
 export class MockWebSocket {
   static OPEN = 1;
@@ -64,11 +46,13 @@ export class MockWebSocket {
   static instances: MockWebSocket[] = [];
   readyState = 0;
   private authentication?: Promise<void>;
+  authRequests: Array<Record<string, unknown>> = [];
   send = vi.fn((raw: string) => {
-    const message = JSON.parse(raw) as { type?: string; nonce?: string };
-    if (message.type !== "auth_response" || !message.nonce) return;
-    this.authentication = serverProof(message.nonce).then(async (proof) => {
-      await this.receive({ type: "auth_ok", version: 1, proof });
+    const message = JSON.parse(raw) as Record<string, unknown>;
+    if (message.type !== "pair_request" && message.type !== "device_auth") return;
+    this.authRequests.push(message);
+    this.authentication = Promise.resolve().then(async () => {
+      await this.receive({ type: "auth_ok", version: 2 });
       this.send.mockClear();
     });
   });
@@ -90,7 +74,9 @@ export class MockWebSocket {
     this.readyState = MockWebSocket.OPEN;
     this.onopen?.();
     this.emit("open");
-    await this.receive({ type: "auth_challenge", version: 1, nonce: SERVER_NONCE });
+    await this.receive({
+      type: "auth_challenge", version: 2, nonce: SERVER_NONCE, pairing_available: true
+    });
     await this.authentication;
     if (snapshot) await this.receive({ type: "state", state: emptyState });
   }
@@ -147,12 +133,16 @@ export class MockWebSocket {
 
 /** Clears accumulated mock state between tests; call from each file's own `beforeEach`. */
 export function resetAppControllerMocks() {
+  let credential: DeviceCredential | undefined;
+  vi.spyOn(IndexedDbDeviceCredentialStore.prototype, "load").mockImplementation(async () => credential);
+  vi.spyOn(IndexedDbDeviceCredentialStore.prototype, "save").mockImplementation(async (value) => { credential = value; });
+  vi.spyOn(IndexedDbDeviceCredentialStore.prototype, "clear").mockImplementation(async () => { credential = undefined; });
   const storage = window.localStorage;
   const setItem = storage.setItem.bind(storage);
   storage.setItem = (key: string, value: string) => {
     if (key === "mantra-fe-preferences") {
       const preferences = JSON.parse(value) as Record<string, unknown>;
-      value = JSON.stringify({ pairingToken: PAIRING_TOKEN, ...preferences });
+      value = JSON.stringify({ pairingCode: PAIRING_CODE, ...preferences });
     }
     setItem(key, value);
   };

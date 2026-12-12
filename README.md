@@ -16,15 +16,16 @@ documented in the central Mantra guides:
 
 ## Ableton connection authentication
 
-When Live loads the Remote Script, it writes a random pairing token to
-`~/.mantra/pairing-token` and shows that path in Live. Enter the token in the app's **Pairing
-token** field. The value remains in browser-local preferences but is never sent as a bearer token:
-the browser and Remote Script use fresh nonces and HMAC-SHA256 proofs to authenticate each other
-before any MIP message is trusted.
+Open the app on the computer running Live. It automatically searches localhost ports `39031` through
+`39038`. Live displays a four-digit pairing code for 30 seconds; enter it in the app the first time.
+The app remembers this browser using a non-extractable Web Crypto key in IndexedDB, so later
+connections authenticate automatically. The code is one-use and expires, and no MIP command is
+sent before authentication. If the code expires, restart the Mantra control surface to get a new one.
 
-An incorrect or expired token rejects the connection, and an impersonating localhost server cannot
-produce the expected proof. This pairing protects the supported browser/localhost threat model, not
-against privileged malware or untrusted code already running as the same operating-system user.
+Mantra uses standard `ws://` on localhost without TLS or certificates. Chrome may ask permission
+for the hosted HTTPS app to connect to local software. Remote devices are not supported for now.
+Remembered-device authentication requires a secure context, such as HTTPS or localhost. The server
+supports one active connection: a new authenticated connection replaces the previous one.
 
 ## Current behavior
 
@@ -39,8 +40,7 @@ against privileged malware or untrusted code already running as the same operati
   `mantra-wakeword` research project is not used by this app.
 - MIDI controls and workflows are provided by the browser UI. Workflow actions execute
   sequentially; if an action fails or times out, earlier successful actions are not rolled back.
-- The Remote Script listens on the first available port from `39031` through `39038`. The
-  frontend connects to it on the same computer; this is not a network-hosted Engine service.
+- The Remote Script listens on the first available localhost port from `39031` through `39038`.
 
 For architecture, speech privacy, and network/download details, see the central
 [architecture guide](https://github.com/jbflow/mantra-docs/blob/main/docs/ARCHITECTURE.md) and

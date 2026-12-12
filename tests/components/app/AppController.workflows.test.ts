@@ -191,9 +191,14 @@ describe("AppController - workflows", () => {
     saveWorkflow([{ id: "cc", type: "midi", port: "Ableton", message: "control_change", channel: 1, data: 12, value: 127 }]);
     await mount();
     await act(async () => container.querySelector<HTMLButtonElement>(".device-section .button-full")!.click());
-    await typeCommand("my command");
+    const input = container.querySelector<HTMLInputElement>("#typed-command")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "my command");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => input.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     expect(send).toHaveBeenCalledWith([0xb0, 12, 127]);
-    expect(MockWebSocket.instances).toHaveLength(0);
+    expect(MockWebSocket.instances.every((socket) => socket.send.mock.calls.length === 0)).toBe(true);
   });
 
   it("does not execute disabled or unrecognised workflows", async () => {
