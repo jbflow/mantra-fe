@@ -9,7 +9,10 @@ import { WORKFLOW_EXECUTION_TIMEOUT_MS } from "./constants";
 import { CONNECTION_LOST, SYNC_FAILED } from "./messages";
 import type { ConnectionStatus, WorkflowStep } from "./types";
 
-export type SessionSocket = Pick<DawSocket, "on" | "off" | "connect" | "disconnect" | "isOpen" | "send">;
+export type SessionSocket = Pick<
+  DawSocket,
+  "on" | "off" | "connect" | "disconnect" | "forgetDevice" | "isOpen" | "send"
+>;
 export type SessionEngine = Pick<
   MantraEngine,
   "parseText" | "syncLiveState" | "beginExecution" | "recordExecution" | "cancelPendingExecutions"
@@ -130,6 +133,13 @@ export class LiveSession {
     this.invalidate();
     this.host.onStatus("disconnected");
     this.host.report.clearError();
+  }
+
+  async forgetDevice() {
+    await this.socket.forgetDevice();
+    this.invalidate();
+    this.connectPromise = null;
+    this.host.onStatus("disconnected");
   }
 
   interpret(text: string, parsed?: ParseResult): Interpretation {

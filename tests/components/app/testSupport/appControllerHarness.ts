@@ -13,6 +13,16 @@ import { emptyState, MockWebSocket, speech } from "./appControllerMocks";
 export const createAppControllerHarness = (getContainer: () => HTMLDivElement, getRoot: () => Root) => {
   const mount = async () => {
     await act(async () => getRoot().render(createElement(AppController)));
+    await enterPairingCode();
+  };
+
+  const enterPairingCode = async () => {
+    const pairing = getContainer().querySelector<HTMLInputElement>("#pairing-code");
+    if (!pairing || pairing.value) return;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(pairing, "1234");
+      pairing.dispatchEvent(new Event("input", { bubbles: true }));
+    });
   };
 
   const toggle = async (label: string) => {
@@ -23,6 +33,7 @@ export const createAppControllerHarness = (getContainer: () => HTMLDivElement, g
   };
 
   const say = async (text: string) => {
+    await enterPairingCode();
     await act(async () => speech.final?.({ provider: "web-speech", segments: [{ transcript: text }] }));
     const socket = MockWebSocket.instances.at(-1);
     if (socket?.readyState === 0) await act(async () => socket.open());
@@ -30,6 +41,7 @@ export const createAppControllerHarness = (getContainer: () => HTMLDivElement, g
   };
 
   const typeCommand = async (text: string) => {
+    await enterPairingCode();
     const input = getContainer().querySelector<HTMLInputElement>("#typed-command")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);

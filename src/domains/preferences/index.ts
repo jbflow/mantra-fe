@@ -15,12 +15,9 @@ export type Preferences = {
   language: string;
   recognitionEngine: RecognitionEngineId;
   whisperModel: WhisperModelId;
-  engineUrl: string;
-  pairingToken: string;
   midiNote: number;
   feedbackLevel: FeedbackLevel;
   feedbackDelivery: FeedbackDelivery;
-  autoConnect: boolean;
   autoListen: boolean;
   continuousListening: boolean;
 };
@@ -30,12 +27,9 @@ export const DEFAULT_PREFERENCES: Preferences = {
   language: "en-US",
   recognitionEngine: "web-speech",
   whisperModel: WHISPER_MODELS[0].id,
-  engineUrl: "ws://localhost:39031",
-  pairingToken: "",
   midiNote: 60,
   feedbackLevel: "minimal",
   feedbackDelivery: "off",
-  autoConnect: false,
   autoListen: false,
   continuousListening: false
 };
@@ -61,12 +55,9 @@ export const parsePreferences = (serialized: string | null): Partial<Preferences
     language: nonEmptyString(raw.language),
     recognitionEngine: oneOf(RECOGNITION_ENGINES, raw.recognitionEngine),
     whisperModel: WHISPER_MODELS.find((model) => model.id === raw.whisperModel)?.id,
-    engineUrl: nonEmptyString(raw.engineUrl),
-    pairingToken: typeof raw.pairingToken === "string" ? raw.pairingToken : undefined,
     midiNote: typeof raw.midiNote === "number" ? raw.midiNote : undefined,
     feedbackLevel: oneOf(FEEDBACK_LEVELS, raw.feedbackLevel),
     feedbackDelivery,
-    autoConnect: boolean(raw.autoConnect),
     autoListen: boolean(raw.autoListen),
     continuousListening: boolean(raw.continuousListening)
   };

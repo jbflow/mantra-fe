@@ -21,6 +21,7 @@ import AppLayout from "./AppLayout";
 /** Composes the application: each hook owns one concern and AppController only wires them together. */
 export default function AppController() {
   const [engine] = useState(() => new MantraEngine());
+  const [pairingCode, setPairingCode] = useState("");
   const { preferences, hydrated, update } = usePreferences();
   const { report, errorState, error, activity } = useReport();
   const workflows = useWorkflows();
@@ -29,10 +30,8 @@ export default function AppController() {
   const resumeRecognition = useCallback(() => voiceFeedbackRef.current?.resume(), []);
   const feedback = useFeedback(preferences.feedbackLevel, preferences.feedbackDelivery, pauseRecognition, resumeRecognition);
   const live = useLiveSession({
-    engineUrl: preferences.engineUrl,
-    pairingToken: preferences.pairingToken,
+    pairingCode,
     enabled: hydrated,
-    autoConnect: preferences.autoConnect,
     engine,
     report,
     onFeedback: feedback.emit
@@ -74,14 +73,17 @@ export default function AppController() {
         <AppHeader
           connectionStatus={live.status}
           sessionState={live.sessionState}
-          engineUrl={preferences.engineUrl}
-          pairingToken={preferences.pairingToken}
-          autoConnect={preferences.autoConnect}
-          onEngineUrlChange={(engineUrl) => update({ engineUrl })}
-          onPairingTokenChange={(pairingToken) => update({ pairingToken })}
+          pairingCode={pairingCode}
+          onPairingCodeChange={setPairingCode}
+          onForgetDevice={() => {
+            void live.forgetDevice()?.then(() =>
+              report.activity("This browser no longer remembers the Ableton device key", "received")
+            ).catch((cause: unknown) =>
+              report.fail(cause instanceof Error ? cause.message : "Unable to forget this device")
+            );
+          }}
           onConnect={() => void live.connect()}
           onDisconnect={live.disconnect}
-          onAutoConnectChange={(autoConnect) => update({ autoConnect })}
         />
       }
       voicePanel={

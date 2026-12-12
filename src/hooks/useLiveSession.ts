@@ -1,61 +1,64 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Report } from "@/domains/activity";
 import { LiveSession, type SessionEngine } from "@/domains/session/LiveSession";
-import { parseEngineEndpoint } from "@/domains/session/endpoint";
 import type { ConnectionStatus } from "@/domains/session/types";
 import type { FeedbackEvent } from "@/domains/speech/FeedbackService";
 import { DawSocket, type DawSessionState } from "@/domains/websocket";
 import { useLatest } from "./useLatest";
 
 type Options = {
-  engineUrl: string;
-  pairingToken: string;
+  pairingCode: string;
   /** The session is only created once stored preferences have been applied. */
   enabled: boolean;
-  autoConnect: boolean;
   engine: SessionEngine;
   report: Report;
   onFeedback: (event: FeedbackEvent) => void;
 };
 
-/** Owns the connection to Ableton Live for the current endpoint and exposes its status and snapshot. */
-export const useLiveSession = ({ engineUrl, pairingToken, enabled, autoConnect, engine, report, onFeedback }: Options) => {
+/** Owns the local Ableton Live connection and exposes its status and snapshot. */
+export const useLiveSession = ({
+  pairingCode, enabled, engine, report, onFeedback
+}: Options) => {
   const [status, setStatus] = useState<ConnectionStatus>("disconnected");
   const [sessionState, setSessionState] = useState<DawSessionState | null>(null);
   const sessionRef = useRef<LiveSession | null>(null);
   const onFeedbackRef = useLatest(onFeedback);
+  const lastSessionError = useRef<string | undefined>(undefined);
+  const sessionReport = useMemo<Report>(() => ({
+    ...report,
+    error: (message, announced) => {
+      lastSessionError.current = message;
+      report.error(message, announced);
+    },
+    fail: (message) => {
+      lastSessionError.current = message;
+      report.fail(message);
+    },
+    clearError: (message) => {
+      const target = message ?? lastSessionError.current;
+      if (target !== undefined) report.clearError(target);
+      if (target === lastSessionError.current) lastSessionError.current = undefined;
+    }
+  }), [report]);
 
   useEffect(() => {
     if (!enabled) return;
-    let endpoint: ReturnType<typeof parseEngineEndpoint>;
-    try {
-      endpoint = parseEngineEndpoint(engineUrl);
-    } catch (cause) {
-      engine.syncLiveState(null);
-      setSessionState(null);
-      setStatus("error");
-      report.error(cause instanceof Error ? cause.message : "Invalid WebSocket endpoint");
-      return;
-    }
-    const socket = new DawSocket(endpoint.baseUrl, endpoint.startPort, endpoint.endPort, 10_000, pairingToken);
+    if (pairingCode.length > 0 && pairingCode.length < 4) return;
+    const socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, pairingCode, true);
     const session = new LiveSession(socket, engine, {
-      report,
+      report: sessionReport,
       onStatus: setStatus,
       onSession: setSessionState,
       onFeedback: (event) => onFeedbackRef.current(event)
     });
     session.start();
     sessionRef.current = session;
+    void session.ensureConnected();
     return () => {
       session.dispose();
       if (sessionRef.current === session) sessionRef.current = null;
     };
-  }, [engineUrl, pairingToken, enabled, engine, report, onFeedbackRef]);
-
-  useEffect(() => {
-    if (enabled && autoConnect) void sessionRef.current?.ensureConnected();
-    // The session is recreated only when the endpoint changes.
-  }, [enabled, autoConnect, engineUrl, pairingToken]);
+  }, [pairingCode, enabled, engine, sessionReport, onFeedbackRef]);
 
   const getSession = useCallback(() => sessionRef.current, []);
   return {
@@ -63,6 +66,7 @@ export const useLiveSession = ({ engineUrl, pairingToken, enabled, autoConnect, 
     sessionState,
     getSession,
     connect: useCallback(() => sessionRef.current?.reconnect(), []),
-    disconnect: useCallback(() => sessionRef.current?.disconnect(), [])
+    disconnect: useCallback(() => sessionRef.current?.disconnect(), []),
+    forgetDevice: useCallback(() => sessionRef.current?.forgetDevice(), [])
   };
 };

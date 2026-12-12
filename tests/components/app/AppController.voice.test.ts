@@ -183,33 +183,40 @@ describe("AppController - voice and connection lifecycle", () => {
     const detector = wake.instances[0];
     expect(detector.start).toHaveBeenCalledOnce();
     await act(async () => MockWebSocket.instances[0].open(false));
+    const pairing = container.querySelector<HTMLInputElement>("#pairing-code")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(pairing, "1234");
+      pairing.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => container.querySelector<HTMLButtonElement>(".endpoint-control button")!.click());
+    const connectedSocket = MockWebSocket.instances.at(-1)!;
+    await act(async () => connectedSocket.open(false));
     expect(container.querySelector(".topbar-status")?.textContent).toContain("connecting");
-    await act(async () => MockWebSocket.instances[0].receive({ type: "state", state: emptyState }));
+    await act(async () => connectedSocket.receive({ type: "state", state: emptyState }));
     expect(container.querySelector(".topbar-status")?.textContent).toContain("connected");
     await toggle("Listen for wake word");
     expect(detector.stop).toHaveBeenCalled();
     await act(async () => container.querySelectorAll<HTMLButtonElement>(".endpoint-control button")[1].click());
     expect(container.querySelector(".topbar-status")?.textContent).toContain("disconnected");
-    expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!)).toMatchObject({ autoConnect: true, autoListen: true });
+    expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!)).toMatchObject({ autoListen: true });
     await act(async () => root.unmount());
     root = createRoot(container);
     await mount();
-    expect(MockWebSocket.instances).toHaveLength(2);
+    expect(MockWebSocket.instances).toHaveLength(4);
     expect(wake.instances).toHaveLength(2);
   });
 
-  it("saves either automatic preference independently", async () => {
+  it("connects automatically without changing the wake-word preference", async () => {
     await mount();
-    expect(MockWebSocket.instances).toHaveLength(0);
+    const connections = MockWebSocket.instances.length;
+    expect(connections).toBeGreaterThan(0);
     expect(wake.instances).toHaveLength(0);
     await toggle("Automatically enable wake-word");
     expect(wake.instances).toHaveLength(1);
-    expect(MockWebSocket.instances).toHaveLength(0);
-    await toggle("Auto-connect to Ableton");
-    expect(MockWebSocket.instances).toHaveLength(1);
-    expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!)).toMatchObject({ autoConnect: true, autoListen: true });
+    expect(MockWebSocket.instances).toHaveLength(connections);
+    expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!)).toMatchObject({ autoListen: true });
     await toggle("Automatically enable wake-word");
-    expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!)).toMatchObject({ autoConnect: true, autoListen: false });
+    expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!)).toMatchObject({ autoListen: false });
   });
 
   it("retries an unavailable Live connection and waits for a new snapshot", async () => {
@@ -217,20 +224,20 @@ describe("AppController - voice and connection lifecycle", () => {
     try {
       window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ autoConnect: true }));
       await mount();
-      const first = MockWebSocket.instances[0];
+      const initialCount = MockWebSocket.instances.length;
+      const first = MockWebSocket.instances.at(-1)!;
       await act(async () => first.close());
-      expect(container.querySelector('.error-banner')?.textContent).toContain("retrying");
       await act(async () => vi.advanceTimersByTime(10_000));
-      expect(MockWebSocket.instances).toHaveLength(2);
-      const second = MockWebSocket.instances[1];
+      expect(MockWebSocket.instances).toHaveLength(initialCount + 1);
+      const second = MockWebSocket.instances.at(-1)!;
       await act(async () => second.open(false));
       expect(container.querySelector(".topbar-status")?.textContent).toContain("connecting");
       await act(async () => second.receive({ type: "state", state: emptyState }));
       expect(container.querySelector(".topbar-status")?.textContent).toContain("connected");
       await act(async () => second.close());
       await act(async () => vi.advanceTimersByTime(10_000));
-      expect(MockWebSocket.instances).toHaveLength(3);
-      await act(async () => MockWebSocket.instances[2].open());
+      expect(MockWebSocket.instances).toHaveLength(initialCount + 2);
+      await act(async () => MockWebSocket.instances.at(-1)!.open());
       expect(container.querySelector(".topbar-status")?.textContent).toContain("connected");
     } finally {
       vi.useRealTimers();
@@ -240,6 +247,7 @@ describe("AppController - voice and connection lifecycle", () => {
   it("recovers empty wake captures without duplicate recognition sessions", async () => {
     window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ autoListen: true }));
     await mount();
+    const connections = MockWebSocket.instances.length;
     const detector = wake.instances[0];
     await act(async () => { detector.wake?.(); detector.wake?.(); });
     expect(speech.start).toHaveBeenCalledOnce();
@@ -249,7 +257,7 @@ describe("AppController - voice and connection lifecycle", () => {
     expect(container.textContent).not.toContain("needs attention");
     await act(async () => detector.wake?.());
     expect(speech.start).toHaveBeenCalledTimes(2);
-    expect(MockWebSocket.instances).toHaveLength(0);
+    expect(MockWebSocket.instances).toHaveLength(connections);
   });
 
   it("stops automatic listening and reports recognition or microphone errors", async () => {
@@ -287,21 +295,49 @@ describe("AppController - voice and connection lifecycle", () => {
   it("reconnects through DawSocket when the user selects Reconnect", async () => {
     await mount();
     await say("play");
+    const connections = MockWebSocket.instances.length;
     const reconnect = container.querySelector<HTMLButtonElement>(".endpoint-control button")!;
 
     await act(async () => reconnect.click());
 
     const nextSocket = MockWebSocket.instances.at(-1)!;
-    expect(MockWebSocket.instances).toHaveLength(2);
+    expect(MockWebSocket.instances).toHaveLength(connections + 1);
     await act(async () => nextSocket.open());
     expect(container.querySelector(".topbar-status")?.textContent).toContain("connected");
   });
 
-  it("preserves a saved endpoint", async () => {
-    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ engineUrl: "ws://localhost:4321" }));
-    await mount();
-    const socket = await say("play");
-    expect(socket?.url).toBe("ws://localhost:4321");
+  it("pairs automatically once and reconnects on startup without an address or PIN", async () => {
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({
+      engineUrl: "ws://192.168.1.2:4321", autoConnect: false, rememberDevice: false
+    }));
+    await act(async () => root.render(createElement(AppController)));
+    const initial = MockWebSocket.instances.at(-1)!;
+    expect(initial.url).toBe("ws://localhost:39031");
+    expect(container.querySelector("#engine-url")).toBeNull();
+    await act(async () => initial.open(false));
+
+    const pairing = container.querySelector<HTMLInputElement>("#pairing-code")!;
+    const setCode = async (value: string) => act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(pairing, value);
+      pairing.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const count = MockWebSocket.instances.length;
+    await setCode("123");
+    expect(MockWebSocket.instances).toHaveLength(count);
+    await setCode("1234");
+    const paired = MockWebSocket.instances.at(-1)!;
+    await act(async () => paired.open());
+    expect(paired.authRequests[0]).toMatchObject({ type: "pair_request", code: "1234", remember: true });
+    expect(container.querySelector(".topbar-status")?.textContent).toContain("connected");
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await act(async () => root.render(createElement(AppController)));
+    const reconnected = MockWebSocket.instances.at(-1)!;
+    await act(async () => reconnected.open());
+    expect(reconnected.authRequests[0]).toMatchObject({ type: "device_auth" });
+    expect(reconnected.authRequests[0]).not.toHaveProperty("code");
+    expect(container.querySelector(".topbar-status")?.textContent).toContain("connected");
   });
 
 });

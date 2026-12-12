@@ -23,11 +23,9 @@ describe("parsePreferences", () => {
       wakePhrase: "jarvis",
       language: "fr-FR",
       recognitionEngine: "whisper",
-      engineUrl: "ws://example:1",
       midiNote: 36,
       feedbackLevel: "detailed",
       feedbackDelivery: "aria",
-      autoConnect: true,
       autoListen: false,
       continuousListening: true
     };
