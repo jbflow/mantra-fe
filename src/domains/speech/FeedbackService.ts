@@ -12,7 +12,7 @@ export type FeedbackEvent =
 
 export class FeedbackService {
   private level: FeedbackLevel = "minimal";
-  private delivery: FeedbackDelivery = "web-speech";
+  private delivery: FeedbackDelivery = "off";
   private queue: string[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -27,6 +27,7 @@ export class FeedbackService {
 
   emit(event: FeedbackEvent) {
     if (this.level === "none" || this.delivery === "off") return;
+    if (this.delivery === "web-speech" && (event.type !== "result" || !event.intent)) return;
     let text: string;
     if (event.type === "result") {
       text = describeResult(event.intent, event.status, event.details, this.level);

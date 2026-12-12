@@ -47,6 +47,7 @@ vi.mock("@/domains/speech/RecognitionService", () => ({
 
 vi.mock("@/domains/speech/WakeWordDetector", () => ({
   WakeWordDetector: class {
+    static waitForPendingStartup() { return Promise.resolve(); }
     start = vi.fn();
     stop = vi.fn();
     wake?: () => void;
@@ -1215,17 +1216,18 @@ describe("AppController MIP integration", () => {
     expect(socket?.url).toBe("ws://localhost:4321");
   });
 
-  it("speaks a short confirmation for each successful result by default", async () => {
+  it("does not speak a command result by default", async () => {
     await mount();
     const socket = await say("play");
     await act(async () => {
       socket!.receive({ type: "ack", ids: ["one"], status: "accepted" });
       socket!.receive({ type: "result", id: "one", status: "ok" });
     });
-    expect(tts.speak).toHaveBeenCalledWith("Playing");
+    expect(tts.speak).not.toHaveBeenCalled();
   });
 
   it("speaks the error message when a result fails", async () => {
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ feedbackDelivery: "web-speech" }));
     await mount();
     const socket = await say("mute bass");
     await act(async () => {
@@ -1276,6 +1278,7 @@ describe("AppController MIP integration", () => {
   });
 
   it("changes verbosity and delivery immediately without affecting command execution", async () => {
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ feedbackDelivery: "web-speech" }));
     await mount();
     const socket = await say("mute bass");
     const level = container.querySelector<HTMLSelectElement>("#feedback-level")!;
@@ -1306,6 +1309,7 @@ describe("AppController MIP integration", () => {
 
   it("shows a useful message when browser speech is unavailable", async () => {
     tts.supported = false;
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ feedbackDelivery: "web-speech" }));
     await mount();
     expect(container.textContent).toContain("browser's voice is unavailable");
   });
@@ -1347,14 +1351,13 @@ describe("AppController MIP integration", () => {
     expect(container.querySelector(".visually-hidden[role=status]")?.textContent).toBe("");
   });
 
-  it("announces a repeated command error on each attempt", async () => {
+  it("does not speak repeated application errors", async () => {
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ feedbackDelivery: "web-speech" }));
     await mount();
     await typeCommand("nonsense foo");
-    const first = tts.speak.mock.calls.filter(([text]) => String(text).includes("Unrecognized intent")).length;
     await typeCommand("nonsense foo");
-    const second = tts.speak.mock.calls.filter(([text]) => String(text).includes("Unrecognized intent")).length;
-    expect(first).toBe(1);
-    expect(second).toBe(2);
+    expect(container.querySelector(".error-banner")?.textContent).toContain("Unrecognized intent");
+    expect(tts.speak).not.toHaveBeenCalled();
   });
 
   it("stores and displays the session state pushed by the remote script", async () => {

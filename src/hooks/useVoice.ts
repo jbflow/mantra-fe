@@ -49,16 +49,23 @@ export const useVoice = ({ enabled, preferences, update, report, getLastIntent, 
   const [partialTranscript, setPartialTranscript] = useState("");
   const [finalTranscript, setFinalTranscript] = useState("");
   const [typedCommand, setTypedCommand] = useState("");
+  const [feedbackPaused, setFeedbackPaused] = useState(false);
 
   const wakeRef = useRef<WakeWordDetector | null>(null);
   const recognitionRef = useRef<SpeechRecognitionEngine | null>(null);
   const capturePendingRef = useRef(false);
   const processingSpeechRef = useRef(false);
+  const feedbackPausedRef = useRef(false);
+  const discardRecognitionRef = useRef(false);
+  const continuousWantedRef = useRef(false);
+  const recognitionStateRef = useRef<RecognitionState>("ready");
+  const settlePauseRef = useRef<(() => void) | null>(null);
   const wakeEnabledRef = useLatest(wakeEnabled);
   const getLastIntentRef = useLatest(getLastIntent);
   const processInputRef = useLatest(processInput);
   const autoListenRef = useLatest(preferences.autoListen);
   const engineRef = useLatest(recognitionEngine);
+  const continuousListeningRef = useLatest(continuousListening);
   const webSpeechLanguage = recognitionEngine === "web-speech" ? language : undefined;
   const wakeServiceAvailable = recognitionInitialized && recognitionStatus !== "loading" && recognitionStatus !== "error";
 
@@ -76,7 +83,7 @@ export const useVoice = ({ enabled, preferences, update, report, getLastIntent, 
   }, [processInputRef, wakeEnabledRef]);
 
   const startSpeaking = (fromWake = false) => {
-    if (capturePendingRef.current || processingSpeechRef.current) return;
+    if (feedbackPausedRef.current || capturePendingRef.current || processingSpeechRef.current) return;
     const recognition = recognitionRef.current;
     if (!recognition) {
       report.error("Speech recognition is not available in this browser.");
@@ -102,8 +109,80 @@ export const useVoice = ({ enabled, preferences, update, report, getLastIntent, 
   const startSpeakingRef = useLatest(startSpeaking);
 
   const stopSpeaking = () => {
+    continuousWantedRef.current = false;
     recognitionRef.current?.stop();
     setIsRecording(false);
+  };
+
+  const restartContinuous = () => {
+    const recognition = recognitionRef.current;
+    if (!continuousWantedRef.current || feedbackPausedRef.current || processingSpeechRef.current ||
+        recognitionStateRef.current !== "ready" || !recognition) return;
+    continuousWantedRef.current = false;
+    capturePendingRef.current = true;
+    setVoiceStatus("recording");
+    setIsRecording(true);
+    void recognition.start().catch((cause: unknown) => {
+      if (recognitionRef.current !== recognition) return;
+      capturePendingRef.current = false;
+      report.error(cause instanceof Error ? cause.message : "Could not restart speech recognition");
+      setVoiceStatus("error");
+      setIsRecording(false);
+      setWakeEnabled(false);
+    });
+  };
+  const restartContinuousRef = useLatest(restartContinuous);
+
+  const pauseForFeedback = () => {
+    feedbackPausedRef.current = true;
+    setFeedbackPaused(true);
+    const wakeStopped = wakeRef.current?.stopAndWait() ?? WakeWordDetector.waitForPendingStartup();
+    const recognition = recognitionRef.current;
+    if (continuousListeningRef.current && (capturePendingRef.current || processingSpeechRef.current)) {
+      continuousWantedRef.current = true;
+    }
+    if (!recognition || (!capturePendingRef.current &&
+        recognitionStateRef.current !== "listening" && recognitionStateRef.current !== "transcribing")) {
+      return wakeStopped;
+    }
+    discardRecognitionRef.current = true;
+    const recognitionStopped = new Promise<void>((resolve, reject) => {
+      const cleanup = () => {
+        recognition.off("status", onStatus);
+        recognition.off("error", settle);
+        if (settlePauseRef.current === settle) settlePauseRef.current = null;
+      };
+      const settle = () => {
+        cleanup();
+        resolve();
+      };
+      const onStatus = ({ state }: { state: RecognitionState }) => {
+        if (state === "ready" || state === "error") settle();
+      };
+      settlePauseRef.current = settle;
+      recognition.on("status", onStatus);
+      recognition.on("error", settle);
+      try {
+        recognition.stop();
+      } catch (cause) {
+        cleanup();
+        discardRecognitionRef.current = false;
+        continuousWantedRef.current = false;
+        reject(cause);
+      }
+    });
+    return Promise.all([wakeStopped, recognitionStopped]).then(() => undefined);
+  };
+
+  const resumeAfterFeedback = () => {
+    feedbackPausedRef.current = false;
+    setFeedbackPaused(false);
+    if (continuousWantedRef.current) {
+      restartContinuousRef.current();
+    } else if (wakeEnabledRef.current && !capturePendingRef.current && !processingSpeechRef.current) {
+      wakeRef.current?.start();
+      setVoiceStatus("preparing");
+    }
   };
 
   // Apply stored preferences that seed transient state; declared before the recognition effect so any
@@ -116,6 +195,7 @@ export const useVoice = ({ enabled, preferences, update, report, getLastIntent, 
 
   useEffect(() => {
     if (!enabled) return;
+    if (!continuousListening) continuousWantedRef.current = false;
     setRecognitionInitialized(false);
     let recognition: SpeechRecognitionEngine;
     try {
@@ -130,18 +210,20 @@ export const useVoice = ({ enabled, preferences, update, report, getLastIntent, 
       return;
     }
 
-    const onPartial = (text: string) => setPartialTranscript(text);
+    const onPartial = (text: string) => {
+      if (!feedbackPausedRef.current && !discardRecognitionRef.current) setPartialTranscript(text);
+    };
     const onFinal = (input: RecognitionInput) => {
-      if (processingSpeechRef.current) return;
+      if (feedbackPausedRef.current || discardRecognitionRef.current || processingSpeechRef.current) return;
       capturePendingRef.current = false;
       processingSpeechRef.current = true;
+      if (continuousListening) continuousWantedRef.current = true;
       setIsRecording(false);
       void handleTranscript(input).finally(() => {
         processingSpeechRef.current = false;
-        if (continuousListening && recognitionRef.current) {
-          void recognitionRef.current.start().catch(() => {});
-          setVoiceStatus("recording");
-          setIsRecording(true);
+        if (recognitionRef.current !== recognition || feedbackPausedRef.current) return;
+        if (continuousWantedRef.current) {
+          restartContinuousRef.current();
         } else if (wakeEnabledRef.current) {
           wakeRef.current?.start();
           setVoiceStatus("preparing");
@@ -152,24 +234,30 @@ export const useVoice = ({ enabled, preferences, update, report, getLastIntent, 
     };
     const onSpeechError = (cause: Error) => {
       capturePendingRef.current = false;
+      continuousWantedRef.current = false;
       report.error(cause.message);
       setVoiceStatus("error");
       setIsRecording(false);
       setWakeEnabled(false);
     };
     const onRecognitionStatus = (status: { state: RecognitionState; progress?: number; device?: string }) => {
+      recognitionStateRef.current = status.state;
+      if (status.state === "ready" || status.state === "error") discardRecognitionRef.current = false;
       setRecognitionStatus(status.state);
       if (status.state === "ready" && capturePendingRef.current) {
         capturePendingRef.current = false;
         setIsRecording(false);
         setPartialTranscript("");
-        if (wakeEnabledRef.current && !processingSpeechRef.current) {
+        if (feedbackPausedRef.current || continuousWantedRef.current) {
+          setVoiceStatus("idle");
+        } else if (wakeEnabledRef.current && !processingSpeechRef.current) {
           wakeRef.current?.start();
           setVoiceStatus("preparing");
         } else {
           setVoiceStatus("idle");
         }
       }
+      if (status.state === "ready") restartContinuousRef.current();
       if (status.progress !== undefined) setModelProgress(status.progress);
       if (status.device !== undefined) setRecognitionDevice(status.device);
     };
@@ -196,12 +284,14 @@ export const useVoice = ({ enabled, preferences, update, report, getLastIntent, 
       recognition.off("error", onSpeechError);
       recognition.off("status", onRecognitionStatus);
       cancelled = true;
+      settlePauseRef.current?.();
+      discardRecognitionRef.current = false;
       capturePendingRef.current = false;
       recognition.dispose();
       if (recognitionRef.current === recognition) recognitionRef.current = null;
     };
   }, [enabled, recognitionEngine, webSpeechLanguage, whisperModel, continuousListening,
-    report, handleTranscript, getLastIntentRef, wakeEnabledRef]);
+    report, handleTranscript, getLastIntentRef, wakeEnabledRef, restartContinuousRef]);
 
   useEffect(() => {
     if (!wakeEnabled) {
@@ -213,7 +303,9 @@ export const useVoice = ({ enabled, preferences, update, report, getLastIntent, 
     if (!wakeServiceAvailable || !recognitionRef.current) return;
     const wake = new WakeWordDetector({ hotword: wakePhrase });
     const onWake = () => startSpeakingRef.current(true);
-    const onWakeReady = () => setVoiceStatus("wake");
+    const onWakeReady = () => {
+      if (!feedbackPausedRef.current) setVoiceStatus("wake");
+    };
     const onWakeError = (cause: Error) => {
       report.error(cause.message);
       setVoiceStatus("error");
@@ -223,7 +315,7 @@ export const useVoice = ({ enabled, preferences, update, report, getLastIntent, 
     wake.on("ready", onWakeReady);
     wake.on("error", onWakeError);
     wakeRef.current = wake;
-    if (!capturePendingRef.current && !processingSpeechRef.current) {
+    if (!feedbackPausedRef.current && !capturePendingRef.current && !processingSpeechRef.current) {
       wake.start();
       setVoiceStatus("preparing");
     }
@@ -271,7 +363,7 @@ export const useVoice = ({ enabled, preferences, update, report, getLastIntent, 
       progress: modelProgress,
       device: recognitionDevice
     }),
-    speakDisabled: !enabled || (!isRecording && (!recognitionInitialized || recognitionStatus !== "ready" || voiceStatus === "processing")),
+    speakDisabled: !enabled || feedbackPaused || (!isRecording && (!recognitionInitialized || recognitionStatus !== "ready" || voiceStatus === "processing")),
     wakeEnabled,
     partialTranscript,
     finalTranscript,
@@ -279,6 +371,8 @@ export const useVoice = ({ enabled, preferences, update, report, getLastIntent, 
     setTypedCommand,
     /** Starts capture; stable so it can be handed to long-lived listeners such as MIDI. */
     startSpeaking: useCallback((fromWake = false) => startSpeakingRef.current(fromWake), [startSpeakingRef]),
+    pauseForFeedback,
+    resumeAfterFeedback,
     toggleSpeaking: () => (isRecording ? stopSpeaking() : startSpeaking()),
     changeRecognitionEngine,
     changeWhisperModel,

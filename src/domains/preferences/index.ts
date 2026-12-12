@@ -32,7 +32,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   engineUrl: "ws://localhost:39031",
   midiNote: 60,
   feedbackLevel: "minimal",
-  feedbackDelivery: "web-speech",
+  feedbackDelivery: "off",
   autoConnect: false,
   autoListen: false,
   continuousListening: false
@@ -53,7 +53,7 @@ export const parsePreferences = (serialized: string | null): Partial<Preferences
   const raw = JSON.parse(serialized ?? "null") as Record<string, unknown> | null;
   if (!raw || typeof raw !== "object") return {};
   const feedbackDelivery = oneOf(FEEDBACK_DELIVERIES, raw.feedbackDelivery) ??
-    (raw.speakResponses === false ? "off" : undefined);
+    (typeof raw.speakResponses === "boolean" ? (raw.speakResponses ? "web-speech" : "off") : undefined);
   const parsed: Partial<Preferences> = {
     wakePhrase: oneOf(WAKE_PHRASES, raw.wakePhrase),
     language: nonEmptyString(raw.language),

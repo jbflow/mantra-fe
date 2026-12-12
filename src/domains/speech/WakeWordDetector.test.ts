@@ -75,6 +75,30 @@ describe('WakeWordDetector', () => {
     second.stop();
   });
 
+  it('waits for a pending microphone startup to stop before resolving', async () => {
+    const detector = new WakeWordDetector();
+    detector.start();
+    await vi.waitFor(() => expect(mock.instances).toHaveLength(1));
+    const stopped = vi.fn();
+    const completion = detector.stopAndWait().then(stopped);
+    await flush();
+    expect(stopped).not.toHaveBeenCalled();
+    mock.instances[0].callbacks.analyser();
+    await completion;
+    expect(mock.instances[0].stop).toHaveBeenCalledOnce();
+    expect(stopped).toHaveBeenCalledOnce();
+  });
+
+  it('reports a failure to stop before allowing speech feedback', async () => {
+    const detector = new WakeWordDetector();
+    detector.start();
+    await vi.waitFor(() => expect(mock.instances).toHaveLength(1));
+    mock.instances[0].callbacks.analyser();
+    await flush();
+    mock.instances[0].stop.mockImplementation(() => { throw new Error('stop failed'); });
+    await expect(detector.stopAndWait()).rejects.toThrow('stop failed');
+  });
+
   it('emits wake event with hotword name', () => {
     const det = new WakeWordDetector();
     const spy = vi.fn();

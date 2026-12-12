@@ -5,7 +5,12 @@ import type { ConnectionStatus } from "@/domains/session/types";
 import type { ErrorState } from "./useReport";
 
 /** Owns the spoken/ARIA feedback service. Attach `regionRef` to the live region that receives announcements. */
-export const useFeedback = (level: FeedbackLevel, delivery: FeedbackDelivery) => {
+export const useFeedback = (
+  level: FeedbackLevel,
+  delivery: FeedbackDelivery,
+  pauseRecognition: () => Promise<void>,
+  resumeRecognition: () => void
+) => {
   const regionRef = useRef<HTMLDivElement | null>(null);
   const serviceRef = useRef<FeedbackService | null>(null);
   const [speechOutputSupported, setSpeechOutputSupported] = useState(true);
@@ -13,18 +18,20 @@ export const useFeedback = (level: FeedbackLevel, delivery: FeedbackDelivery) =>
   useEffect(() => {
     const region = regionRef.current;
     if (!region) return;
-    const tts = new TtsService();
+    const tts = new TtsService(pauseRecognition);
     setSpeechOutputSupported(tts.supported);
     const onError = (cause: Error) => console.error("Speech feedback failed:", cause);
     tts.on("error", onError);
+    tts.on("end", resumeRecognition);
     const feedback = new FeedbackService(tts, region);
     serviceRef.current = feedback;
     return () => {
       feedback.clear();
       tts.off("error", onError);
+      tts.off("end", resumeRecognition);
       if (serviceRef.current === feedback) serviceRef.current = null;
     };
-  }, []);
+  }, [pauseRecognition, resumeRecognition]);
 
   useEffect(() => {
     serviceRef.current?.configure(level, delivery);

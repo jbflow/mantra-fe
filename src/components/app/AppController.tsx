@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { MantraEngine } from "mantra-engine";
 import ActivityFeed from "@/components/activity/ActivityFeed";
 import MidiInputPanel from "@/components/midi/MidiInputPanel";
@@ -24,7 +24,10 @@ export default function AppController() {
   const { preferences, hydrated, update } = usePreferences();
   const { report, errorState, error, activity } = useReport();
   const workflows = useWorkflows();
-  const feedback = useFeedback(preferences.feedbackLevel, preferences.feedbackDelivery);
+  const voiceFeedbackRef = useRef<{ pause: () => Promise<void>; resume: () => void } | null>(null);
+  const pauseRecognition = useCallback(() => voiceFeedbackRef.current?.pause() ?? Promise.resolve(), []);
+  const resumeRecognition = useCallback(() => voiceFeedbackRef.current?.resume(), []);
+  const feedback = useFeedback(preferences.feedbackLevel, preferences.feedbackDelivery, pauseRecognition, resumeRecognition);
   const live = useLiveSession({
     engineUrl: preferences.engineUrl,
     enabled: hydrated,
@@ -62,6 +65,7 @@ export default function AppController() {
     }, lifecycle)
   });
   startSpeakingRef.current = () => voice.startSpeaking();
+  voiceFeedbackRef.current = { pause: voice.pauseForFeedback, resume: voice.resumeAfterFeedback };
 
   return (
     <AppLayout

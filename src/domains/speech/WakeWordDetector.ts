@@ -50,12 +50,17 @@ export class WakeWordDetector {
   private bumblebee: BumblebeeInstance | null = null;
   private initPromise: Promise<void> | null = null;
   private startPending = false;
+  private startupCompletion: Promise<void> | null = null;
   private startupId = 0;
   private startingAudio = false;
   private finishStartup: (() => void) | null = null;
   private active = false;
   private hotword: string;
   private sensitivity: number;
+
+  static waitForPendingStartup() {
+    return previousStartup;
+  }
 
   constructor(opts: WakeOptions = {}) {
     this.hotword = opts.hotword ?? 'bumblebee';
@@ -92,6 +97,8 @@ export class WakeWordDetector {
     const previous = previousStartup;
     let release!: () => void;
     previousStartup = new Promise<void>((resolve) => { release = resolve; });
+    const completion = previousStartup;
+    this.startupCompletion = completion;
     void (async () => {
       try {
         await previous;
@@ -116,6 +123,7 @@ export class WakeWordDetector {
         }
       } finally {
         if (this.startupId === startupId) this.startPending = false;
+        if (this.startupCompletion === completion) this.startupCompletion = null;
         release();
       }
     })();
@@ -126,9 +134,15 @@ export class WakeWordDetector {
     if (this.startingAudio) return;
     try {
       this.bumblebee?.stop();
-    } catch {
-      // no-op
+    } catch (cause) {
+      return cause instanceof Error ? cause : new Error('Failed to stop hotword detection');
     }
+  }
+
+  stopAndWait() {
+    const error = this.stop();
+    if (error) return Promise.reject(error);
+    return this.startupCompletion ?? Promise.resolve();
   }
 
   /** Fake call used in tests. */
