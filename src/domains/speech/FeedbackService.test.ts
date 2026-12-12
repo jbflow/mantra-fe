@@ -63,7 +63,9 @@ describe("feedback delivery", () => {
     vi.runAllTimers();
     expect(region.textContent).toBe("");
     service.emit({ type: "error", message: "Device not found" });
-    expect(speak.mock.calls[0][0].text).toBe("Device not found");
+    expect(speak).not.toHaveBeenCalled();
+    service.emit({ type: "result", intent, status: "ok", details: undefined });
+    expect(speak.mock.calls[0][0].text).toBe("Muted Bass");
     service.configure("none", "web-speech");
     expect(cancel).toHaveBeenCalledTimes(3);
     service.emit({ type: "error", message: "Another error" });
@@ -89,24 +91,42 @@ describe("feedback delivery", () => {
   it("does not fall back to ARIA when browser speech is unsupported", () => {
     vi.stubGlobal("speechSynthesis", undefined);
     service = new FeedbackService(new TtsService(), region);
+    service.configure("minimal", "web-speech");
     service.emit({ type: "result", intent, status: "ok", details: undefined });
     vi.runAllTimers();
     expect(speak).not.toHaveBeenCalled();
     expect(region.textContent).toBe("");
   });
 
-  it("describes errors, connection changes, and parameter targets at each level", () => {
+  it("speaks only matched command results, not infrastructure notifications", () => {
     const parameter: Intent = { domain: "parameters", intent: { action: "set", target: { track_name: "Bass", device_name: "Filter", parameter_name: "Cutoff" }, amount: 200, unit: "hz" } };
+    service.configure("minimal", "web-speech");
     service.emit({ type: "result", intent: parameter, status: "error", details: "Not found" });
+    const first = speak.mock.calls[0][0] as SpeechSynthesisUtterance;
+    first.onend?.({} as SpeechSynthesisEvent);
     expect(speak.mock.calls[0][0].text).toBe("Not found");
     service.configure("detailed", "web-speech");
     service.emit({ type: "result", intent: parameter, status: "ok", details: undefined });
+    const second = speak.mock.calls[1][0] as SpeechSynthesisUtterance;
+    second.onend?.({} as SpeechSynthesisEvent);
     service.emit({ type: "result", intent: parameter, status: "error", details: "Not found" });
     service.emit({ type: "connection", status: "reconnecting" });
+    service.emit({ type: "error", message: "Microphone error" });
+    service.emit({ type: "result", status: "error", details: "Unknown response" });
     expect(speak.mock.calls.map(([utterance]) => utterance.text)).toEqual([
       "Not found", "Set Cutoff on Filter on Bass 200 hz",
       "Could not set Cutoff on Filter on Bass 200 hz: Not found",
-      "Connection to Ableton Live lost; reconnecting",
     ]);
+  });
+
+  it("retains ARIA announcements for connection and application errors", () => {
+    service.configure("minimal", "aria");
+    service.emit({ type: "connection", status: "connected" });
+    service.emit({ type: "error", message: "Microphone error" });
+    vi.advanceTimersByTime(50);
+    expect(region.textContent).toBe("Ableton connected");
+    vi.advanceTimersByTime(1250);
+    expect(region.textContent).toBe("Microphone error");
+    expect(speak).not.toHaveBeenCalled();
   });
 });

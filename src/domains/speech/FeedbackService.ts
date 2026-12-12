@@ -10,9 +10,18 @@ export type FeedbackEvent =
   | { type: "error"; message: string }
   | { type: "connection"; status: "connected" | "disconnected" | "reconnecting" };
 
+/**
+ * Only a result tied to a recognised engine command counts as "engine command feedback" eligible
+ * for spoken (Web Speech) delivery. General application/infrastructure notifications - connection
+ * changes, application errors, and results that could not be matched back to an intent - are never
+ * spoken aloud; they remain visible/ARIA-only so Mantra's own voice can't be mistaken for a command.
+ */
+const isEngineCommandFeedback = (event: FeedbackEvent): event is Extract<FeedbackEvent, { type: "result" }> & { intent: Intent } =>
+  event.type === "result" && event.intent !== undefined;
+
 export class FeedbackService {
   private level: FeedbackLevel = "minimal";
-  private delivery: FeedbackDelivery = "web-speech";
+  private delivery: FeedbackDelivery = "off";
   private queue: string[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -27,6 +36,7 @@ export class FeedbackService {
 
   emit(event: FeedbackEvent) {
     if (this.level === "none" || this.delivery === "off") return;
+    if (this.delivery === "web-speech" && !isEngineCommandFeedback(event)) return;
     let text: string;
     if (event.type === "result") {
       text = describeResult(event.intent, event.status, event.details, this.level);

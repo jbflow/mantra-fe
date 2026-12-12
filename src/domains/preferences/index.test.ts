@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { parsePreferences } from "./index";
+import { DEFAULT_PREFERENCES, parsePreferences } from "./index";
 
 describe("parsePreferences", () => {
   it("returns no preferences for empty storage", () => {
     expect(parsePreferences(null)).toEqual({});
     expect(parsePreferences("null")).toEqual({});
+  });
+
+  it("defaults speech feedback off while preserving explicit preferences", () => {
+    expect(DEFAULT_PREFERENCES.feedbackDelivery).toBe("off");
+    expect(parsePreferences(JSON.stringify({ feedbackDelivery: "web-speech" })).feedbackDelivery).toBe("web-speech");
+    expect(parsePreferences(JSON.stringify({ feedbackDelivery: "aria" })).feedbackDelivery).toBe("aria");
+    expect(parsePreferences(JSON.stringify({ speakResponses: true })).feedbackDelivery).toBe("web-speech");
   });
 
   it("throws on corrupt JSON so callers can discard it", () => {

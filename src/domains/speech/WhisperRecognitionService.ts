@@ -6,6 +6,7 @@ import type {
 } from '@/domains/speech/SpeechRecognitionEngine';
 import { mipSchemaV0_3, type Intent } from 'musical-intent-protocol';
 import { SilenceDetector } from './SilenceDetector';
+import { InitialSilenceTimeout } from './InitialSilenceTimeout';
 import { AudioCueService } from '@/domains/audio/AudioCueService';
 
 type Transcriber = (
@@ -118,7 +119,7 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
   private audioContext: AudioContext | null = null;
   private processor: ScriptProcessorNode | null = null;
   private tick: ReturnType<typeof setInterval> | null = null;
-  private initialSilenceTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly initialSilenceTimeout = new InitialSilenceTimeout();
   private chunks: Float32Array[] = [];
   private hasVoice = false;
   private readonly detector: SilenceDetector;
@@ -200,7 +201,7 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
         const samples = downsample(event.inputBuffer.getChannelData(0), audioContext.sampleRate);
         this.silenceReached = this.detector.process(samples, performance.now());
         this.hasVoice = this.detector.hasVoice;
-        if (this.hasVoice) this.clearInitialSilenceTimer();
+        if (this.hasVoice) this.initialSilenceTimeout.clear();
         this.chunks.push(samples);
         if (!this.hasVoice && this.chunks.length > 3) this.chunks.shift();
         if (this.silenceReached && !this.busy) this.commit();
@@ -213,7 +214,7 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
       this.processor = processor;
       this.active = true;
       if (options.initialSilenceTimeoutMs !== undefined) {
-        this.initialSilenceTimer = setTimeout(() => this.stop(), options.initialSilenceTimeoutMs);
+        this.initialSilenceTimeout.start(options.initialSilenceTimeoutMs, () => this.stop());
       }
       this.emitter.emit('status', { state: 'listening' });
       this.tick = setInterval(() => {
@@ -261,7 +262,7 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
 
   private teardownAudio() {
     this.active = false;
-    this.clearInitialSilenceTimer();
+    this.initialSilenceTimeout.clear();
     if (this.tick) clearInterval(this.tick);
     this.tick = null;
     this.processor?.disconnect();
@@ -271,11 +272,6 @@ export class WhisperRecognitionService implements SpeechRecognitionEngine {
     const context = this.audioContext;
     this.audioContext = null;
     if (context) void context.close();
-  }
-
-  private clearInitialSilenceTimer() {
-    if (this.initialSilenceTimer !== null) clearTimeout(this.initialSilenceTimer);
-    this.initialSilenceTimer = null;
   }
 
   private async transcribeWindow(commit: boolean) {

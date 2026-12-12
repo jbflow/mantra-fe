@@ -2,6 +2,7 @@ import { TinyEmitter } from '@/domains/shared/TinyEmitter';
 import type { RecognitionEvents, SpeechRecognitionEngine } from '@/domains/speech/SpeechRecognitionEngine';
 import type { RecognitionSegment } from 'mantra-engine';
 import { SilenceDetector } from './SilenceDetector';
+import { InitialSilenceTimeout } from './InitialSilenceTimeout';
 import { AudioCueService } from '@/domains/audio/AudioCueService';
 
 type SpeechRecCtor = new () => SpeechRecognition;
@@ -24,7 +25,7 @@ export class RecognitionService implements SpeechRecognitionEngine {
   private stopping = false;
   private disposed = false;
   private restartTimer: ReturnType<typeof setTimeout> | null = null;
-  private initialSilenceTimer: ReturnType<typeof setTimeout> | null = null;
+  private readonly initialSilenceTimeout = new InitialSilenceTimeout();
   private emptyRestarts = 0;
   private unexpectedEnds = 0;
   private noSpeech = false;
@@ -167,7 +168,7 @@ export class RecognitionService implements SpeechRecognitionEngine {
       processor.onaudioprocess = (event) => {
         if (!this.listening) return;
         const silenceReached = this.detector.process(event.inputBuffer.getChannelData(0), performance.now());
-        if (this.detector.hasVoice) this.clearInitialSilenceTimer();
+        if (this.detector.hasVoice) this.initialSilenceTimeout.clear();
         if (silenceReached) this.stop();
       };
       source.connect(processor);
@@ -182,7 +183,7 @@ export class RecognitionService implements SpeechRecognitionEngine {
       this.nativeActive = true;
       this.listening = true;
       if (options.initialSilenceTimeoutMs !== undefined) {
-        this.initialSilenceTimer = setTimeout(() => this.stop(), options.initialSilenceTimeoutMs);
+        this.initialSilenceTimeout.start(options.initialSilenceTimeoutMs, () => this.stop());
       }
       this.emitter.emit('status', { state: 'listening' });
     } catch (cause) {
@@ -242,12 +243,7 @@ export class RecognitionService implements SpeechRecognitionEngine {
   private clearTimers() {
     if (this.restartTimer !== null) clearTimeout(this.restartTimer);
     this.restartTimer = null;
-    this.clearInitialSilenceTimer();
-  }
-
-  private clearInitialSilenceTimer() {
-    if (this.initialSilenceTimer !== null) clearTimeout(this.initialSilenceTimer);
-    this.initialSilenceTimer = null;
+    this.initialSilenceTimeout.clear();
   }
 
   private finish() {

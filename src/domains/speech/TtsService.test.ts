@@ -56,7 +56,7 @@ describe("TtsService", () => {
 		first.onend?.({} as SpeechSynthesisEvent);
 		expect(cancel).toHaveBeenCalledOnce();
 		expect(errors).not.toHaveBeenCalled();
-		expect(ended).not.toHaveBeenCalled();
+		expect(ended).toHaveBeenCalledOnce();
 	});
 
 	it("is safe when speech synthesis is unavailable", () => {
@@ -74,5 +74,52 @@ describe("TtsService", () => {
 		svc.on("error", errors);
 		expect(() => svc.speak("hello")).not.toThrow();
 		expect(errors).toHaveBeenCalledWith(expect.objectContaining({ message: "voice failed" }));
+	});
+
+	it("keeps speech active if cancellation throws until the utterance actually ends", () => {
+		const cancel = vi.fn(() => { throw new Error("cancel failed"); });
+		Object.defineProperty(window, "speechSynthesis", { configurable: true, value: { speak: speakMock.mockImplementation(() => undefined), cancel } });
+		const svc = new TtsService();
+		const ended = vi.fn();
+		const errors = vi.fn();
+		svc.on("end", ended);
+		svc.on("error", errors);
+		svc.speak("hello");
+		svc.cancel();
+		expect(errors).toHaveBeenCalledWith(expect.objectContaining({ message: "cancel failed" }));
+		expect(ended).not.toHaveBeenCalled();
+		const utterance = speakMock.mock.calls[0][0] as SpeechSynthesisUtterance;
+		utterance.onend?.({} as SpeechSynthesisEvent);
+		expect(ended).toHaveBeenCalledOnce();
+	});
+
+	it("ignores an old preparation after cancellation and a new speech request", async () => {
+		let resolveFirst!: () => void;
+		const prepare = vi.fn()
+			.mockImplementationOnce(() => new Promise<void>((resolve) => { resolveFirst = resolve; }))
+			.mockResolvedValue(undefined);
+		speakMock.mockImplementation(() => undefined);
+		const svc = new TtsService(prepare);
+		svc.speak("cancelled");
+		svc.cancel();
+		svc.speak("current");
+		resolveFirst();
+		await Promise.resolve();
+		expect(speakMock).toHaveBeenCalledOnce();
+		expect((speakMock.mock.calls[0][0] as SpeechSynthesisUtterance).text).toBe("current");
+	});
+
+	it("releases the pause when preparing speech fails", async () => {
+		const svc = new TtsService(() => Promise.reject(new Error("pause failed")));
+		const errors = vi.fn();
+		const ended = vi.fn();
+		svc.on("error", errors);
+		svc.on("end", ended);
+		svc.speak("hello");
+		await Promise.resolve();
+		await Promise.resolve();
+		expect(speakMock).not.toHaveBeenCalled();
+		expect(errors).toHaveBeenCalledWith(expect.objectContaining({ message: "pause failed" }));
+		expect(ended).toHaveBeenCalledOnce();
 	});
 });

@@ -21,6 +21,8 @@ documented in the central Mantra guides:
 - Speech input supports the browser's Web Speech API and optional Whisper transcription in the
   browser. Web Speech audio handling depends on the browser/provider; Whisper runs locally after
   downloading its model and runtime assets.
+- Spoken feedback is off by default. When enabled, it speaks command results only and temporarily
+  pauses speech and wake-word recognition while feedback plays. ARIA feedback remains separate.
 - Audio wake-word detection uses the separate `bumblebee-hotword` dependency. The private
   `mantra-wakeword` research project is not used by this app.
 - MIDI controls and workflows are provided by the browser UI. Workflow actions execute
