@@ -14,6 +14,18 @@ documented in the central Mantra guides:
 - [Connect Ableton Live](https://github.com/jbflow/mantra-docs/blob/main/docs/ABLETON_LIVE.md)
 - [Troubleshooting](https://github.com/jbflow/mantra-docs/blob/main/docs/TROUBLESHOOTING.md)
 
+## Ableton connection authentication
+
+When Live loads the Remote Script, it writes a random pairing token to
+`~/.mantra/pairing-token` and shows that path in Live. Enter the token in the app's **Pairing
+token** field. The value remains in browser-local preferences but is never sent as a bearer token:
+the browser and Remote Script use fresh nonces and HMAC-SHA256 proofs to authenticate each other
+before any MIP message is trusted.
+
+An incorrect or expired token rejects the connection, and an impersonating localhost server cannot
+produce the expected proof. This pairing protects the supported browser/localhost threat model, not
+against privileged malware or untrusted code already running as the same operating-system user.
+
 ## Current behavior
 
 - Production command interpretation is rule-based in Mantra Engine; this frontend does not use an

@@ -30,6 +30,7 @@ export default function AppController() {
   const feedback = useFeedback(preferences.feedbackLevel, preferences.feedbackDelivery, pauseRecognition, resumeRecognition);
   const live = useLiveSession({
     engineUrl: preferences.engineUrl,
+    pairingToken: preferences.pairingToken,
     enabled: hydrated,
     autoConnect: preferences.autoConnect,
     engine,
@@ -74,8 +75,10 @@ export default function AppController() {
           connectionStatus={live.status}
           sessionState={live.sessionState}
           engineUrl={preferences.engineUrl}
+          pairingToken={preferences.pairingToken}
           autoConnect={preferences.autoConnect}
           onEngineUrlChange={(engineUrl) => update({ engineUrl })}
+          onPairingTokenChange={(pairingToken) => update({ pairingToken })}
           onConnect={() => void live.connect()}
           onDisconnect={live.disconnect}
           onAutoConnectChange={(autoConnect) => update({ autoConnect })}

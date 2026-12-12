@@ -36,12 +36,42 @@ export const emptyState = {
   is_playing: false, record_mode: false, loop: false,
 };
 
+const PAIRING_TOKEN = "test-pairing-token";
+const SERVER_NONCE = "11".repeat(32);
+
+const serverProof = async (clientNonce: string) => {
+  const key = await globalThis.crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(PAIRING_TOKEN),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const signature = await globalThis.crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(`server:${SERVER_NONCE}:${clientNonce}`)
+  );
+  return Array.from(
+    new Uint8Array(signature),
+    (byte) => byte.toString(16).padStart(2, "0")
+  ).join("");
+};
+
 export class MockWebSocket {
   static OPEN = 1;
   static CLOSED = 3;
   static instances: MockWebSocket[] = [];
   readyState = 0;
-  send = vi.fn();
+  private authentication?: Promise<void>;
+  send = vi.fn((raw: string) => {
+    const message = JSON.parse(raw) as { type?: string; nonce?: string };
+    if (message.type !== "auth_response" || !message.nonce) return;
+    this.authentication = serverProof(message.nonce).then(async (proof) => {
+      await this.receive({ type: "auth_ok", version: 1, proof });
+      this.send.mockClear();
+    });
+  });
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
   onclose: ((event: { code: number; reason: string }) => void) | null = null;
@@ -56,14 +86,16 @@ export class MockWebSocket {
     (this.listeners[type] ??= []).push(listener);
   }
 
-  open(snapshot = true) {
+  async open(snapshot = true) {
     this.readyState = MockWebSocket.OPEN;
     this.onopen?.();
     this.emit("open");
-    if (snapshot) this.receive({ type: "state", state: emptyState });
+    await this.receive({ type: "auth_challenge", version: 1, nonce: SERVER_NONCE });
+    await this.authentication;
+    if (snapshot) await this.receive({ type: "state", state: emptyState });
   }
 
-  receive(message: { type: string; state?: object | null; [key: string]: unknown }) {
+  async receive(message: { type: string; state?: object | null; [key: string]: unknown }) {
     if (message.type === "state" && message.state) {
       const state = message.state as {
         session_id?: string;
@@ -94,7 +126,7 @@ export class MockWebSocket {
       };
     }
     const data = JSON.stringify(message);
-    this.onmessage?.({ data });
+    await this.onmessage?.({ data });
     this.emit("message", data);
   }
 
@@ -115,6 +147,16 @@ export class MockWebSocket {
 
 /** Clears accumulated mock state between tests; call from each file's own `beforeEach`. */
 export function resetAppControllerMocks() {
+  const storage = window.localStorage;
+  const setItem = storage.setItem.bind(storage);
+  storage.setItem = (key: string, value: string) => {
+    if (key === "mantra-fe-preferences") {
+      const preferences = JSON.parse(value) as Record<string, unknown>;
+      value = JSON.stringify({ pairingToken: PAIRING_TOKEN, ...preferences });
+    }
+    setItem(key, value);
+  };
+  storage.setItem("mantra-fe-preferences", "{}");
   MockWebSocket.instances = [];
   speech.final = undefined;
   speech.status = undefined;
