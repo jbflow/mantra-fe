@@ -6,16 +6,18 @@ type Props = {
   connectionStatus: ConnectionStatus;
   sessionState: DawSessionState | null;
   engineUrl: string;
+  pairingToken: string;
   autoConnect: boolean;
   onEngineUrlChange: (value: string) => void;
+  onPairingTokenChange: (value: string) => void;
   onConnect: () => void;
   onDisconnect: () => void;
   onAutoConnectChange: (value: boolean) => void;
 };
 
 export default function AppHeader({
-  connectionStatus, sessionState, engineUrl, autoConnect,
-  onEngineUrlChange, onConnect, onDisconnect, onAutoConnectChange
+  connectionStatus, sessionState, engineUrl, pairingToken, autoConnect,
+  onEngineUrlChange, onPairingTokenChange, onConnect, onDisconnect, onAutoConnectChange
 }: Props) {
   return (
     <header className="topbar">
@@ -39,6 +41,14 @@ export default function AppHeader({
       <div className="endpoint-control">
         <label htmlFor="engine-url">Ableton WebSocket</label>
         <input id="engine-url" value={engineUrl} onChange={(event) => onEngineUrlChange(event.target.value)} />
+        <label htmlFor="pairing-token">Pairing token</label>
+        <input
+          id="pairing-token"
+          type="password"
+          autoComplete="off"
+          value={pairingToken}
+          onChange={(event) => onPairingTokenChange(event.target.value)}
+        />
         <button className="button button-dark" type="button" onClick={onConnect} disabled={connectionStatus === "connecting"}>
           {connectionStatus === "connecting" ? "Connecting…" : connectionStatus === "connected" ? "Reconnect" : "Connect"}
         </button>

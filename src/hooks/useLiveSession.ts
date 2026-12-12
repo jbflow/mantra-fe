@@ -9,6 +9,7 @@ import { useLatest } from "./useLatest";
 
 type Options = {
   engineUrl: string;
+  pairingToken: string;
   /** The session is only created once stored preferences have been applied. */
   enabled: boolean;
   autoConnect: boolean;
@@ -18,7 +19,7 @@ type Options = {
 };
 
 /** Owns the connection to Ableton Live for the current endpoint and exposes its status and snapshot. */
-export const useLiveSession = ({ engineUrl, enabled, autoConnect, engine, report, onFeedback }: Options) => {
+export const useLiveSession = ({ engineUrl, pairingToken, enabled, autoConnect, engine, report, onFeedback }: Options) => {
   const [status, setStatus] = useState<ConnectionStatus>("disconnected");
   const [sessionState, setSessionState] = useState<DawSessionState | null>(null);
   const sessionRef = useRef<LiveSession | null>(null);
@@ -36,7 +37,7 @@ export const useLiveSession = ({ engineUrl, enabled, autoConnect, engine, report
       report.error(cause instanceof Error ? cause.message : "Invalid WebSocket endpoint");
       return;
     }
-    const socket = new DawSocket(endpoint.baseUrl, endpoint.startPort, endpoint.endPort);
+    const socket = new DawSocket(endpoint.baseUrl, endpoint.startPort, endpoint.endPort, 10_000, pairingToken);
     const session = new LiveSession(socket, engine, {
       report,
       onStatus: setStatus,
@@ -49,12 +50,12 @@ export const useLiveSession = ({ engineUrl, enabled, autoConnect, engine, report
       session.dispose();
       if (sessionRef.current === session) sessionRef.current = null;
     };
-  }, [engineUrl, enabled, engine, report, onFeedbackRef]);
+  }, [engineUrl, pairingToken, enabled, engine, report, onFeedbackRef]);
 
   useEffect(() => {
     if (enabled && autoConnect) void sessionRef.current?.ensureConnected();
     // The session is recreated only when the endpoint changes.
-  }, [enabled, autoConnect, engineUrl]);
+  }, [enabled, autoConnect, engineUrl, pairingToken]);
 
   const getSession = useCallback(() => sessionRef.current, []);
   return {
