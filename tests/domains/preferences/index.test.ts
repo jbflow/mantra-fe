@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PREFERENCES, parsePreferences } from "./index";
+import { DEFAULT_PREFERENCES, parsePreferences } from "@/domains/preferences";
 
 describe("parsePreferences", () => {
   it("returns no preferences for empty storage", () => {

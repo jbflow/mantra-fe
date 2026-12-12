@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { DawSocket } from "./DawSocket";
+import { DawSocket } from "@/domains/websocket/DawSocket";
 
 /* -------------------------------------------------- *
  * Mock browser WebSocket

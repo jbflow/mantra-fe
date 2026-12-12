@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RecognitionInput } from "mantra-engine";
 import type { Workflow } from "@/domains/workflows";
-import { processTranscript, type TranscriptDeps } from "./processTranscript";
+import { processTranscript, type TranscriptDeps } from "@/domains/commands/processTranscript";
 
 const speech = (...transcripts: string[]): RecognitionInput => ({
   provider: "web-speech",

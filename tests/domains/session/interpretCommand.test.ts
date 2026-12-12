@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { ParseResult } from "mantra-engine";
-import { interpretCommand } from "./interpretCommand";
+import { interpretCommand } from "@/domains/session/interpretCommand";
 
 const ready = { socketOpen: true, hasSession: true, snapshotFailed: false };
 const play: ParseResult = { intents: [{ domain: "transport", intent: { action: "play" } }] };

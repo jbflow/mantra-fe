@@ -1,5 +1,5 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
-import { WakeWordDetector } from './WakeWordDetector';
+import { WakeWordDetector } from '@/domains/speech/WakeWordDetector';
 
 const mock = vi.hoisted(() => ({
   instances: [] as Array<{

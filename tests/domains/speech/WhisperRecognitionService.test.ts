@@ -4,8 +4,8 @@ const { pipelineMock } = vi.hoisted(() => ({ pipelineMock: vi.fn() }));
 
 vi.mock('@huggingface/transformers', () => ({ pipeline: pipelineMock }));
 
-import { WhisperRecognitionService, whisperPrompt, whisperVocabulary } from './WhisperRecognitionService';
-import type { RecognitionEvents } from './SpeechRecognitionEngine';
+import { WhisperRecognitionService, whisperPrompt, whisperVocabulary } from '@/domains/speech/WhisperRecognitionService';
+import type { RecognitionEvents } from '@/domains/speech/SpeechRecognitionEngine';
 import type { Intent } from 'musical-intent-protocol';
 
 type PipelineOptions = {

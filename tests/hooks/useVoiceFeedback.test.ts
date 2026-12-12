@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PREFERENCES } from "@/domains/preferences";
 import type { FeedbackDelivery, FeedbackEvent } from "@/domains/speech/FeedbackService";
 import type { RecognitionEvents } from "@/domains/speech/SpeechRecognitionEngine";
-import { useFeedback } from "./useFeedback";
-import { useVoice } from "./useVoice";
+import { useFeedback } from "@/hooks/useFeedback";
+import { useVoice } from "@/hooks/useVoice";
 
 const recognition = vi.hoisted(() => ({
   start: vi.fn(),

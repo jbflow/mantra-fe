@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validSessionState } from "../../../tests/fixtures/sessionState";
-import { isSessionState } from "./sessionState";
+import { isSessionState } from "@/domains/websocket/sessionState";
 
 const validState = () => validSessionState();
 

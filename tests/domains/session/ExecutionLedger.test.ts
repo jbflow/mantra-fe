@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Intent } from "musical-intent-protocol";
-import { ExecutionLedger } from "./ExecutionLedger";
-import type { PendingIntent } from "./types";
+import { ExecutionLedger } from "@/domains/session/ExecutionLedger";
+import type { PendingIntent } from "@/domains/session/types";
 
 const play: Intent = { domain: "transport", intent: { action: "play" } };
 const batchOf = (count: number): PendingIntent[] => {

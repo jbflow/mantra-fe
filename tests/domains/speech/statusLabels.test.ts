@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeRecognitionStatus, describeVoiceStatus } from "./statusLabels";
+import { describeRecognitionStatus, describeVoiceStatus } from "@/domains/speech/statusLabels";
 
 describe("describeVoiceStatus", () => {
   it.each([

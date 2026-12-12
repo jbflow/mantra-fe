@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { MidiRouter } from './MidiRouter';
+import { MidiRouter } from '@/domains/midi/MidiRouter';
 
 /* ---------- Mock Web‑MIDI helpers ---------- */
 class MockPort {

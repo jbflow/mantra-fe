@@ -3,8 +3,8 @@ import type { Intent } from "musical-intent-protocol";
 import { TinyEmitter } from "@/domains/shared/TinyEmitter";
 import type { DawMessage } from "@/domains/websocket";
 import { validSessionState } from "../../../tests/fixtures/sessionState";
-import { WORKFLOW_EXECUTION_TIMEOUT_MS } from "./constants";
-import { LiveSession, type SessionSocket } from "./LiveSession";
+import { WORKFLOW_EXECUTION_TIMEOUT_MS } from "@/domains/session/constants";
+import { LiveSession, type SessionSocket } from "@/domains/session/LiveSession";
 
 type SocketEvents = {
   connected: undefined;
