@@ -2,7 +2,7 @@ import { act, createElement } from "react";
 import type { Root } from "react-dom/client";
 import { expect } from "vitest";
 import type { Workflow, WorkflowAction } from "@/domains/workflows";
-import AppController from "../AppController";
+import AppController from "@/components/app/AppController";
 import { emptyState, MockWebSocket, speech } from "./appControllerMocks";
 
 /**

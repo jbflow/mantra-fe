@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Intent } from "musical-intent-protocol";
-import { WorkflowRunner } from "./WorkflowRunner";
-import type { MidiWorkflowAction, Workflow } from "./index";
+import { WorkflowRunner } from "@/domains/workflows/WorkflowRunner";
+import type { MidiWorkflowAction, Workflow } from "@/domains/workflows";
 
 const play: Intent = { domain: "transport", intent: { action: "play" } };
 const stop: Intent = { domain: "transport", intent: { action: "stop" } };

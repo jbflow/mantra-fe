@@ -1,7 +1,7 @@
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
-import WorkflowBuilder from './WorkflowBuilder';
+import WorkflowBuilder from '@/components/workflows/WorkflowBuilder';
 import type { Workflow } from '@/domains/workflows';
 
 describe('WorkflowBuilder', () => {

@@ -26,7 +26,7 @@ beforeEach(() => {
 	}
 });
 
-import { TtsService } from "./TtsService";
+import { TtsService } from "@/domains/speech/TtsService";
 
 describe("TtsService", () => {
 	it("emits start and end events", () => {

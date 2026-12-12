@@ -10,7 +10,7 @@ import {
   updateWorkflowAction,
   updateWorkflowById,
   type Workflow
-} from "../src/domains/workflows";
+} from "@/domains/workflows";
 
 describe("workflow model", () => {
   it("starts empty when storage is empty or invalid", () => {

@@ -59,7 +59,7 @@ vi.mock("@/domains/speech/TtsService", () => ({
     cancel() { tts.cancel(); }
   },
 }));
-import AppController from "./AppController";
+import AppController from "@/components/app/AppController";
 
 describe("AppController - voice and connection lifecycle", () => {
   let container: HTMLDivElement;

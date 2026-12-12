@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Intent } from "musical-intent-protocol";
-import { FeedbackService, type FeedbackDelivery, type FeedbackLevel } from "./FeedbackService";
-import { TtsService } from "./TtsService";
-import * as resultSpeech from "./ResultSpeech";
+import { FeedbackService, type FeedbackDelivery, type FeedbackLevel } from "@/domains/speech/FeedbackService";
+import { TtsService } from "@/domains/speech/TtsService";
+import * as resultSpeech from "@/domains/speech/ResultSpeech";
 
 const intent: Intent = { domain: "structure", intent: { action: "mute", target: { track_name: "Bass" } } };
 

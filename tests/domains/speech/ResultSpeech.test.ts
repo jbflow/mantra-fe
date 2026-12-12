@@ -1,6 +1,6 @@
 import type { Intent } from "musical-intent-protocol";
 import { describe, expect, it } from "vitest";
-import { describeResult } from "./ResultSpeech";
+import { describeResult } from "@/domains/speech/ResultSpeech";
 
 describe("describeResult", () => {
   it("describes a track action with its target name", () => {

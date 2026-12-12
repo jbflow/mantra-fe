@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseEngineEndpoint } from "./endpoint";
+import { parseEngineEndpoint } from "@/domains/session/endpoint";
 
 describe("parseEngineEndpoint", () => {
   it("rotates across the default port range", () => {

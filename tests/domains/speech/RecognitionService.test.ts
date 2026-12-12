@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { RecognitionService } from './RecognitionService';
+import { RecognitionService } from '@/domains/speech/RecognitionService';
 import type { RecognitionInput } from 'mantra-engine';
 
 const webResult = (...segments: Array<[string, number?]>): RecognitionInput => ({

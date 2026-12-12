@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isMidiChannel, isMidiDataByte, isNoteOn, midiBytes } from "./messages";
+import { isMidiChannel, isMidiDataByte, isNoteOn, midiBytes } from "@/domains/midi/messages";
 
 const base = { message: "note_on" as const, channel: 1, data: 60, value: 100 };
 
