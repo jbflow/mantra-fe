@@ -46,14 +46,24 @@ export class MockWebSocket {
   static instances: MockWebSocket[] = [];
   readyState = 0;
   private authentication?: Promise<void>;
+  private snapshotOnAuth = false;
   authRequests: Array<Record<string, unknown>> = [];
   send = vi.fn((raw: string) => {
     const message = JSON.parse(raw) as Record<string, unknown>;
+    if (message.type === "pairing_start") {
+      this.authentication = Promise.resolve().then(async () => {
+        const requestCount = this.authRequests.length;
+        await this.receive({ type: "pairing_required", version: 2, expires_in: 30 });
+        if (this.authRequests.length > requestCount) await this.authentication;
+      });
+      return;
+    }
     if (message.type !== "pair_request" && message.type !== "device_auth") return;
     this.authRequests.push(message);
     this.authentication = Promise.resolve().then(async () => {
-      await this.receive({ type: "auth_ok", version: 2 });
       this.send.mockClear();
+      await this.receive({ type: "auth_ok", version: 2 });
+      if (this.snapshotOnAuth) await this.receive({ type: "state", state: emptyState });
     });
   });
   onopen: (() => void) | null = null;
@@ -71,6 +81,7 @@ export class MockWebSocket {
   }
 
   async open(snapshot = true) {
+    this.snapshotOnAuth = snapshot;
     this.readyState = MockWebSocket.OPEN;
     this.onopen?.();
     this.emit("open");
@@ -78,7 +89,6 @@ export class MockWebSocket {
       type: "auth_challenge", version: 2, nonce: SERVER_NONCE, pairing_available: true
     });
     await this.authentication;
-    if (snapshot) await this.receive({ type: "state", state: emptyState });
   }
 
   async receive(message: { type: string; state?: object | null; [key: string]: unknown }) {

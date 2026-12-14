@@ -17,10 +17,11 @@ documented in the central Mantra guides:
 ## Ableton connection authentication
 
 Open the app on the computer running Live. It automatically searches localhost ports `39031` through
-`39038`. Live displays a four-digit pairing code for 30 seconds; enter it in the app the first time.
+`39038`. An unpaired connection requests a four-digit pairing code, which Live displays for
+30 seconds; enter it in the app the first time. Live does not display a code on launch.
 The app remembers this browser using a non-extractable Web Crypto key in IndexedDB, so later
 connections authenticate automatically. The code is one-use and expires, and no MIP command is
-sent before authentication. If the code expires, restart the Mantra control surface to get a new one.
+sent before authentication. If the code expires, reconnect from the app to request a new one.
 
 Mantra uses standard `ws://` on localhost without TLS or certificates. Chrome may ask permission
 for the hosted HTTPS app to connect to local software. Remote devices are not supported for now.

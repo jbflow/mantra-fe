@@ -24,6 +24,7 @@ export type LiveSessionHost = {
   onStatus: (status: ConnectionStatus) => void;
   onSession: (state: DawSessionState | null) => void;
   onFeedback: (event: FeedbackEvent) => void;
+  onPairingRequired?: (expiresIn: number) => void;
 };
 
 const describeDetails = (details: unknown) =>
@@ -69,6 +70,7 @@ export class LiveSession {
     this.invalidate();
     this.socket.on("connected", this.onConnected);
     this.socket.on("disconnected", this.onDisconnected);
+    this.socket.on("pairingRequired", this.onPairingRequired);
     this.socket.on("error", this.onSocketError);
     this.socket.on("message", this.onMessage);
     this.host.onStatus("disconnected");
@@ -78,6 +80,7 @@ export class LiveSession {
     this.disposed = true;
     this.socket.off("connected", this.onConnected);
     this.socket.off("disconnected", this.onDisconnected);
+    this.socket.off("pairingRequired", this.onPairingRequired);
     this.socket.off("error", this.onSocketError);
     this.socket.off("message", this.onMessage);
     this.socket.disconnect();
@@ -85,16 +88,19 @@ export class LiveSession {
     this.connectPromise = null;
   }
 
-  async ensureConnected(): Promise<boolean> {
+  async ensureConnected(pairingCode?: string): Promise<boolean> {
     if (this.socket.isOpen()) {
       this.host.onStatus(this.state ? "connected" : "connecting");
       return true;
     }
-    if (this.connectPromise) return this.connectPromise;
+    if (this.connectPromise) {
+      if (pairingCode !== undefined) void this.socket.connect(pairingCode);
+      return this.connectPromise;
+    }
 
     this.host.onStatus("connecting");
     this.host.report.clearError();
-    const pending: Promise<boolean> = this.socket.connect()
+    const pending: Promise<boolean> = this.socket.connect(pairingCode)
       .then(() => {
         if (this.disposed || this.connectPromise !== pending) return false;
         this.host.onStatus(this.state ? "connected" : "connecting");
@@ -117,14 +123,14 @@ export class LiveSession {
   }
 
   /** Drops any open connection and connects afresh. */
-  async reconnect() {
+  async reconnect(pairingCode?: string) {
     if (this.socket.isOpen()) {
       this.socket.disconnect();
       this.invalidate();
       this.connectPromise = null;
       this.host.onStatus("disconnected");
     }
-    await this.ensureConnected();
+    await this.ensureConnected(pairingCode);
   }
 
   disconnect() {
@@ -240,6 +246,11 @@ export class LiveSession {
     this.host.onStatus("connecting");
     this.host.report.clearError();
     this.host.report.activity("Ableton connection opened", "received");
+  };
+
+  private onPairingRequired = ({ expiresIn }: { expiresIn: number }) => {
+    this.host.onStatus("connecting");
+    this.host.onPairingRequired?.(expiresIn);
   };
 
   private onDisconnected = ({ code }: { code: number }) => {

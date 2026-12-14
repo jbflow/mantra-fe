@@ -9,6 +9,7 @@ import { LiveSession, type SessionSocket } from "@/domains/session/LiveSession";
 type SocketEvents = {
   connected: undefined;
   disconnected: { code: number; reason: string };
+  pairingRequired: { expiresIn: number };
   message: DawMessage;
   error: Error;
 };

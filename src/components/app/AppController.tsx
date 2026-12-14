@@ -74,6 +74,7 @@ export default function AppController() {
           connectionStatus={live.status}
           sessionState={live.sessionState}
           pairingCode={pairingCode}
+          pairingExpiresIn={live.pairingExpiresIn}
           onPairingCodeChange={setPairingCode}
           onForgetDevice={() => {
             void live.forgetDevice()?.then(() =>
@@ -82,7 +83,7 @@ export default function AppController() {
               report.fail(cause instanceof Error ? cause.message : "Unable to forget this device")
             );
           }}
-          onConnect={() => void live.connect()}
+          onConnect={() => void live.connect(pairingCode)}
           onDisconnect={live.disconnect}
         />
       }
