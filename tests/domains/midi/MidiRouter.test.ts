@@ -56,6 +56,16 @@ describe('MidiRouter', () => {
     expect(outputs).toEqual(['OUT']);
   });
 
+  it('explains when WebMIDI is unavailable', async () => {
+    const request = navigator.requestMIDIAccess;
+    Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: undefined });
+    try {
+      await expect(new MidiRouter().init()).rejects.toThrow('WebMIDI is not available');
+    } finally {
+      Object.defineProperty(navigator, 'requestMIDIAccess', { configurable: true, value: request });
+    }
+  });
+
   it('receives messages', () => {
     const spy = vi.fn();
     midi.on('message', spy);

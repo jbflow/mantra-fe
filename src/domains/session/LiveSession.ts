@@ -3,6 +3,8 @@ import { makeEnvelope, type Intent } from "musical-intent-protocol";
 import type { Report } from "@/domains/activity";
 import type { FeedbackEvent } from "@/domains/speech/FeedbackService";
 import { isSessionState, type DawMessage, type DawSessionState, type DawSocket } from "@/domains/websocket";
+import type { PhoneSetupDetails } from "@/domains/websocket/MessageTypes";
+import { parseEndpoint } from "@/domains/websocket/Endpoint";
 import { ExecutionLedger } from "./ExecutionLedger";
 import { interpretCommand, type Interpretation } from "./interpretCommand";
 import { WORKFLOW_EXECUTION_TIMEOUT_MS } from "./constants";
@@ -41,6 +43,12 @@ export class LiveSession {
   private connectPromise: Promise<boolean> | null = null;
   private disposed = false;
   private ledger = new ExecutionLedger();
+  private phoneRequest?: {
+    type: "phone_setup_result" | "phone_pair_result";
+    resolve: (value: PhoneSetupDetails | string) => void;
+    reject: (error: Error) => void;
+    timer: ReturnType<typeof setTimeout>;
+  };
 
   constructor(
     private socket: SessionSocket,
@@ -76,6 +84,7 @@ export class LiveSession {
 
   dispose() {
     this.disposed = true;
+    this.rejectPhoneRequest("Connection closed during phone setup");
     this.socket.off("connected", this.onConnected);
     this.socket.off("disconnected", this.onDisconnected);
     this.socket.off("error", this.onSocketError);
@@ -119,6 +128,7 @@ export class LiveSession {
   /** Drops any open connection and connects afresh. */
   async reconnect() {
     if (this.socket.isOpen()) {
+      this.rejectPhoneRequest("Connection closed during phone setup");
       this.socket.disconnect();
       this.invalidate();
       this.connectPromise = null;
@@ -128,6 +138,7 @@ export class LiveSession {
   }
 
   disconnect() {
+    this.rejectPhoneRequest("Connection closed during phone setup");
     this.connectPromise = null;
     this.socket.disconnect();
     this.invalidate();
@@ -136,10 +147,44 @@ export class LiveSession {
   }
 
   async forgetDevice() {
+    this.rejectPhoneRequest("Connection closed during phone setup");
     await this.socket.forgetDevice();
     this.invalidate();
     this.connectPromise = null;
     this.host.onStatus("disconnected");
+  }
+
+  async setupPhone(): Promise<PhoneSetupDetails> {
+    const result = await this.requestPhone("phone_setup");
+    if (typeof result === "string") throw new Error("Invalid phone setup response");
+    return result;
+  }
+
+  async startPhonePairing(): Promise<string> {
+    const result = await this.requestPhone("phone_pair");
+    if (typeof result !== "string") throw new Error("Invalid phone pairing response");
+    return result;
+  }
+
+  private requestPhone(type: "phone_setup" | "phone_pair"): Promise<PhoneSetupDetails | string> {
+    if (!this.socket.isOpen()) return Promise.reject(new Error("Connect to Ableton Live on this computer first"));
+    if (this.phoneRequest) return Promise.reject(new Error("Phone setup is already in progress"));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => this.rejectPhoneRequest("Phone setup timed out"), 120_000);
+      this.phoneRequest = { type: type === "phone_setup" ? "phone_setup_result" : "phone_pair_result", resolve, reject, timer };
+      try {
+        this.socket.send({ type });
+      } catch (cause) {
+        this.rejectPhoneRequest(cause instanceof Error ? cause.message : "Unable to start phone setup");
+      }
+    });
+  }
+
+  private rejectPhoneRequest(message: string) {
+    if (!this.phoneRequest) return;
+    clearTimeout(this.phoneRequest.timer);
+    this.phoneRequest.reject(new Error(message));
+    this.phoneRequest = undefined;
   }
 
   interpret(text: string, parsed?: ParseResult): Interpretation {
@@ -243,12 +288,14 @@ export class LiveSession {
   };
 
   private onDisconnected = ({ code }: { code: number }) => {
+    this.rejectPhoneRequest("Connection closed during phone setup");
     this.invalidate();
     this.host.onStatus("connecting");
     this.host.report.activity(`Ableton connection closed (${code}); reconnecting`, "received");
   };
 
   private onSocketError = (cause: Error) => {
+    this.rejectPhoneRequest(cause.message);
     if (this.step) this.socket.disconnect();
     this.invalidate();
     this.failedSnapshot = true;
@@ -258,7 +305,30 @@ export class LiveSession {
   };
 
   private onMessage = (message: DawMessage) => {
-    if (message.type === "ack") this.onAck(message);
+    if (message.type === "phone_setup_result" || message.type === "phone_pair_result") {
+      const pending = this.phoneRequest;
+      if (!pending || pending.type !== message.type) return;
+      if (message.ok !== true) {
+        this.rejectPhoneRequest(typeof message.error === "string" ? message.error : "Phone setup failed");
+        return;
+      }
+      if (message.type === "phone_setup_result") {
+        if (!parseEndpoint({ mode: "lan", host: message.host, port: message.port })
+          || typeof message.certificate_path !== "string" || typeof message.qr_path !== "string"
+          || typeof message.fingerprint !== "string" || !/^(?:[0-9A-F]{2}:){31}[0-9A-F]{2}$/u.test(message.fingerprint)
+          || typeof message.qr_png !== "string" || !/^iVBORw0KGgo[A-Za-z0-9+/=]{1,200000}$/u.test(message.qr_png)) {
+          this.rejectPhoneRequest("Invalid phone setup response");
+          return;
+        }
+      } else if (typeof message.code !== "string" || !/^\d{4}$/u.test(message.code)) {
+        this.rejectPhoneRequest("Invalid phone pairing response");
+        return;
+      }
+      clearTimeout(pending.timer);
+      this.phoneRequest = undefined;
+      pending.resolve(message.type === "phone_pair_result" ? message.code : message);
+    }
+    else if (message.type === "ack") this.onAck(message);
     else if (message.type === "result") this.onResult(message);
     else if (message.type === "error") this.onProtocolError(message);
     else if (message.type === "state") this.onState(message.state);

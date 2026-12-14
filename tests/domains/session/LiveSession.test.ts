@@ -57,6 +57,18 @@ const connected = (ctx: ReturnType<typeof setup>) => {
 const lastStatus = (host: ReturnType<typeof setup>["host"]) => host.onStatus.mock.calls.at(-1)?.[0];
 
 describe("LiveSession lifecycle", () => {
+  it("reports phone setup errors and rejects pending requests on disconnect", async () => {
+    const ctx = setup();
+    connected(ctx);
+    const setupRequest = ctx.session.setupPhone();
+    await expect(ctx.session.startPhonePairing()).rejects.toThrow("already in progress");
+    ctx.socket.emit("message", { type: "phone_setup_result", ok: false, error: "LAN port unavailable" });
+    await expect(setupRequest).rejects.toThrow("LAN port unavailable");
+    const pairing = ctx.session.startPhonePairing();
+    ctx.session.disconnect();
+    await expect(pairing).rejects.toThrow("Connection closed during phone setup");
+  });
+
   it("starts disconnected with no session", () => {
     const { host, engine } = setup();
     expect(lastStatus(host)).toBe("disconnected");

@@ -4,10 +4,12 @@ import { LiveSession, type SessionEngine } from "@/domains/session/LiveSession";
 import type { ConnectionStatus } from "@/domains/session/types";
 import type { FeedbackEvent } from "@/domains/speech/FeedbackService";
 import { DawSocket, type DawSessionState } from "@/domains/websocket";
+import type { Endpoint } from "@/domains/websocket/Endpoint";
 import { useLatest } from "./useLatest";
 
 type Options = {
   pairingCode: string;
+  endpoint: Endpoint;
   /** The session is only created once stored preferences have been applied. */
   enabled: boolean;
   engine: SessionEngine;
@@ -17,7 +19,7 @@ type Options = {
 
 /** Owns the local Ableton Live connection and exposes its status and snapshot. */
 export const useLiveSession = ({
-  pairingCode, enabled, engine, report, onFeedback
+  pairingCode, endpoint, enabled, engine, report, onFeedback
 }: Options) => {
   const [status, setStatus] = useState<ConnectionStatus>("disconnected");
   const [sessionState, setSessionState] = useState<DawSessionState | null>(null);
@@ -44,7 +46,11 @@ export const useLiveSession = ({
   useEffect(() => {
     if (!enabled) return;
     if (pairingCode.length > 0 && pairingCode.length < 4) return;
-    const socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, pairingCode, true);
+    const port = endpoint.mode === "lan" ? endpoint.port : 39031;
+    const socket = new DawSocket(
+      endpoint.mode === "lan" ? `wss://${endpoint.host}` : "ws://localhost",
+      port, endpoint.mode === "lan" ? port : 39038, 1_000, pairingCode, true
+    );
     const session = new LiveSession(socket, engine, {
       report: sessionReport,
       onStatus: setStatus,
@@ -58,7 +64,7 @@ export const useLiveSession = ({
       session.dispose();
       if (sessionRef.current === session) sessionRef.current = null;
     };
-  }, [pairingCode, enabled, engine, sessionReport, onFeedbackRef]);
+  }, [pairingCode, endpoint, enabled, engine, sessionReport, onFeedbackRef]);
 
   const getSession = useCallback(() => sessionRef.current, []);
   return {
@@ -67,6 +73,8 @@ export const useLiveSession = ({
     getSession,
     connect: useCallback(() => sessionRef.current?.reconnect(), []),
     disconnect: useCallback(() => sessionRef.current?.disconnect(), []),
-    forgetDevice: useCallback(() => sessionRef.current?.forgetDevice(), [])
+    forgetDevice: useCallback(() => sessionRef.current?.forgetDevice(), []),
+    setupPhone: useCallback(() => sessionRef.current?.setupPhone(), []),
+    startPhonePairing: useCallback(() => sessionRef.current?.startPhonePairing(), [])
   };
 };

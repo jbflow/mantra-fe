@@ -1,11 +1,16 @@
+import { useState, type FormEvent } from "react";
 import type { ConnectionStatus } from "@/domains/session/types";
 import type { DawSessionState } from "@/domains/websocket";
+import { parseEndpoint, type Endpoint } from "@/domains/websocket/Endpoint";
 
 
 type Props = {
   connectionStatus: ConnectionStatus;
   sessionState: DawSessionState | null;
   pairingCode: string;
+  endpoint: Endpoint;
+  scannedEndpoint?: Endpoint;
+  onEndpointChange: (endpoint: Endpoint) => void;
   onPairingCodeChange: (value: string) => void;
   onForgetDevice: () => void;
   onConnect: () => void;
@@ -13,9 +18,24 @@ type Props = {
 };
 
 export default function AppHeader({
-  connectionStatus, sessionState, pairingCode, onPairingCodeChange, onForgetDevice, onConnect,
+  connectionStatus, sessionState, pairingCode, endpoint, scannedEndpoint, onEndpointChange, onPairingCodeChange, onForgetDevice, onConnect,
   onDisconnect
 }: Props) {
+  const initialEndpoint = scannedEndpoint ?? endpoint;
+  const [mode, setMode] = useState(initialEndpoint.mode);
+  const [host, setHost] = useState(initialEndpoint.mode === "lan" ? initialEndpoint.host : "");
+  const [port, setPort] = useState(initialEndpoint.mode === "lan" ? String(initialEndpoint.port) : "39039");
+  const [endpointError, setEndpointError] = useState("");
+  const saveEndpoint = (event: FormEvent) => {
+    event.preventDefault();
+    const parsed = parseEndpoint(mode === "local" ? { mode } : { mode, host: host.trim(), port: Number(port) });
+    if (!parsed) {
+      setEndpointError("Enter a private LAN IPv4 address or .local hostname and a port from 1 to 65535.");
+      return;
+    }
+    setEndpointError("");
+    onEndpointChange(parsed);
+  };
   return (
     <header className="topbar">
       <a className="brand-lockup" href="#main" aria-label="Mantra FE home">
@@ -54,6 +74,22 @@ export default function AppHeader({
         <button className="button button-secondary" type="button" onClick={onForgetDevice}>
           Forget this device
         </button>
+        <form className="endpoint-form" onSubmit={saveEndpoint}>
+          {scannedEndpoint && <span>Review the scanned LAN address, then select Apply.</span>}
+          <label htmlFor="endpoint-mode">Connection</label>
+          <select id="endpoint-mode" value={mode} onChange={(event) => setMode(event.target.value === "lan" ? "lan" : "local")}>
+            <option value="local">This computer</option>
+            <option value="lan">LAN (WSS)</option>
+          </select>
+          {mode === "lan" && <>
+            <label htmlFor="endpoint-host">LAN host</label>
+            <input id="endpoint-host" value={host} onChange={(event) => setHost(event.target.value)} placeholder="192.168.1.20" />
+            <label htmlFor="endpoint-port">Port</label>
+            <input id="endpoint-port" inputMode="numeric" value={port} onChange={(event) => setPort(event.target.value)} />
+          </>}
+          <button className="button button-secondary" type="submit">Apply</button>
+          {endpointError && <span role="alert">{endpointError}</span>}
+        </form>
       </div>
     </header>
   );

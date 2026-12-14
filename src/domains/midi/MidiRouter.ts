@@ -20,6 +20,9 @@ export class MidiRouter {
 
   /* ---------------- lifecycle ---------------- */
   async init(opts: { sysex?: boolean } = {}) {
+    if (typeof navigator.requestMIDIAccess !== 'function') {
+      throw new Error('WebMIDI is not available in this browser');
+    }
     try {
       this.access = await navigator.requestMIDIAccess({ sysex: !!opts.sysex });
     } catch (err) {

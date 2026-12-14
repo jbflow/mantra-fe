@@ -51,4 +51,16 @@ describe("parsePreferences", () => {
     expect(parsePreferences(JSON.stringify({ speakResponses: false, feedbackDelivery: "aria" })))
       .toEqual({ feedbackDelivery: "aria" });
   });
+
+  it("restores only validated LAN endpoints and retains localhost for old preferences", () => {
+    expect(DEFAULT_PREFERENCES.endpoint).toEqual({ mode: "local" });
+    expect(parsePreferences(JSON.stringify({ endpoint: { mode: "lan", host: "STUDIO.local", port: 39039 } })).endpoint)
+      .toEqual({ mode: "lan", host: "studio.local", port: 39039 });
+    for (const endpoint of [
+      { mode: "lan", host: "example.com", port: 39039 },
+      { mode: "lan", host: "192.168.1.999", port: 39039 },
+      { mode: "lan", host: "192.168.1.20/path", port: 39039 },
+      { mode: "lan", host: "192.168.1.20", port: 65536 }
+    ]) expect(parsePreferences(JSON.stringify({ endpoint })).endpoint).toBeUndefined();
+  });
 });

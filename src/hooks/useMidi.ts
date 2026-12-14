@@ -16,6 +16,7 @@ type Options = {
 export const useMidi = ({ report, triggerNote, onTriggerNoteChange, onTrigger }: Options) => {
   const routerRef = useRef<MidiRouter | null>(null);
   const [ready, setReady] = useState(false);
+  const [supported, setSupported] = useState<boolean | null>(null);
   const [inputs, setInputs] = useState<string[]>([]);
   const [outputs, setOutputs] = useState<string[]>([]);
   const [selectedInput, setSelectedInput] = useState("");
@@ -26,6 +27,9 @@ export const useMidi = ({ report, triggerNote, onTriggerNoteChange, onTrigger }:
   const onNoteChangeRef = useLatest(onTriggerNoteChange);
 
   useEffect(() => () => routerRef.current?.detachInput(), []);
+  useEffect(() => {
+    setSupported(typeof navigator.requestMIDIAccess === "function");
+  }, []);
 
   const enable = useCallback(async () => {
     report.clearError();
@@ -73,7 +77,7 @@ export const useMidi = ({ report, triggerNote, onTriggerNoteChange, onTrigger }:
   }, []);
 
   return {
-    ready, inputs, outputs, selectedInput, setSelectedInput, learning, toggleLearning, enable,
+    ready, supported, inputs, outputs, selectedInput, setSelectedInput, learning, toggleLearning, enable,
     getOutput: useCallback(() => routerRef.current, [])
   };
 };

@@ -1,5 +1,6 @@
 type Props = {
   midiReady: boolean;
+  midiSupported: boolean | null;
   midiInputs: string[];
   midiOutputs: string[];
   selectedMidiInput: string;
@@ -11,7 +12,7 @@ type Props = {
 };
 
 export default function MidiInputPanel({
-  midiReady, midiInputs, midiOutputs, selectedMidiInput, midiNote, learningMidi,
+  midiReady, midiSupported, midiInputs, midiOutputs, selectedMidiInput, midiNote, learningMidi,
   onSelectInput, onLearnKey, onEnableMidi
 }: Props) {
   return (
@@ -23,6 +24,7 @@ export default function MidiInputPanel({
         </div>
         <span className={`connection-label ${midiReady ? "is-connected" : ""}`}>{midiReady ? "READY" : "OFF"}</span>
       </div>
+      {midiSupported === false && <p className="quiet-copy">WebMIDI is not available in this browser. You can still use voice and typed commands.</p>}
       {midiInputs.length > 0 ? (
         <label className="field-label" htmlFor="midi-input">Input port
           <select id="midi-input" value={selectedMidiInput} onChange={(event) => onSelectInput(event.target.value)}>
@@ -36,10 +38,11 @@ export default function MidiInputPanel({
           className={`button ${learningMidi ? "button-learn-active" : "button-secondary"}`}
           type="button"
           aria-pressed={learningMidi}
+          disabled={!midiReady}
           onClick={onLearnKey}
         >{learningMidi ? "Press a key…" : "Learn key"}</button>
       </div>
-      <button className="button button-full button-secondary" type="button" onClick={onEnableMidi}>
+      <button className="button button-full button-secondary" type="button" onClick={onEnableMidi} disabled={midiSupported === false}>
         {midiReady ? "Refresh MIDI devices" : "Enable WebMIDI"}
       </button>
       {midiOutputs.length > 0 && <p className="quiet-copy">{midiOutputs.length} MIDI output{midiOutputs.length === 1 ? "" : "s"} available to workflows.</p>}

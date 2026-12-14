@@ -1,4 +1,5 @@
 import type { FeedbackDelivery, FeedbackLevel } from "@/domains/speech/FeedbackService";
+import { DEFAULT_ENDPOINT, parseEndpoint, type Endpoint } from "@/domains/websocket/Endpoint";
 import {
   WHISPER_MODELS,
   type RecognitionEngineId,
@@ -11,6 +12,7 @@ export const WAKE_PHRASES = ["bumblebee", "computer", "jarvis"] as const;
 export type WakePhrase = (typeof WAKE_PHRASES)[number];
 
 export type Preferences = {
+  endpoint: Endpoint;
   wakePhrase: WakePhrase;
   language: string;
   recognitionEngine: RecognitionEngineId;
@@ -23,6 +25,7 @@ export type Preferences = {
 };
 
 export const DEFAULT_PREFERENCES: Preferences = {
+  endpoint: DEFAULT_ENDPOINT,
   wakePhrase: "bumblebee",
   language: "en-US",
   recognitionEngine: "web-speech",
@@ -51,6 +54,7 @@ export const parsePreferences = (serialized: string | null): Partial<Preferences
   const feedbackDelivery = oneOf(FEEDBACK_DELIVERIES, raw.feedbackDelivery) ??
     (typeof raw.speakResponses === "boolean" ? (raw.speakResponses ? "web-speech" : "off") : undefined);
   const parsed: Partial<Preferences> = {
+    endpoint: parseEndpoint(raw.endpoint),
     wakePhrase: oneOf(WAKE_PHRASES, raw.wakePhrase),
     language: nonEmptyString(raw.language),
     recognitionEngine: oneOf(RECOGNITION_ENGINES, raw.recognitionEngine),

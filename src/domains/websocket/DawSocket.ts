@@ -74,6 +74,12 @@ export class DawSocket {
   /** Begin connecting and resolve when a connection opens. */
   connect(): Promise<void> {
     if (this.isOpen()) return Promise.resolve();
+    if (globalThis.isSecureContext === false) {
+      return Promise.reject(new Error("A secure browser context is required. Open Mantra over HTTPS or localhost."));
+    }
+    if (this.rememberDevice && !globalThis.crypto?.subtle) {
+      return Promise.reject(new Error("Web Crypto is unavailable. Use a secure browser context and a supported browser."));
+    }
     this.stopped = false;
     if (!this.connectionPromise) {
       this.connectionPromise = new Promise<void>((resolve, reject) => {
@@ -164,7 +170,8 @@ export class DawSocket {
       if (this.ws !== ws) return;
       this.authTimer = setTimeout(() => this.failAuthentication(
         ws,
-        new Error("Authentication timed out while connecting to Ableton Live")
+        new Error("Authentication timed out while connecting to Ableton Live"),
+        this.baseUrl.startsWith("wss://")
       ), AUTH_TIMEOUT_MS);
     };
 
@@ -212,6 +219,12 @@ export class DawSocket {
       this.pendingCredential = undefined;
       this.clearAuthTimer();
       this.rejectPendingRevocation(new Error("Connection closed before device revocation was confirmed"));
+      if (!this.stopped && !wasAuthenticated && this.baseUrl.startsWith("wss://")) {
+        this.stopped = true;
+        const error = new Error("Unable to reach the LAN host or establish TLS. Check the address, port, network, and phone trust for the host certificate.");
+        this.emitter.emit("error", error);
+        this.rejectPendingConnection(error);
+      }
       if (!this.stopped) {
         this.emitter.emit("disconnected", { code: e.code, reason: e.reason });
         this.rotatePortAndRetry(!wasAuthenticated);
@@ -259,6 +272,9 @@ export class DawSocket {
         this.authenticationRequestSent = true;
         return;
       }
+      if (message.pairing_available === false) {
+        throw new Error("The pairing code has expired or was already used. Restart the Mantra control surface for a new code.");
+      }
       if (!hasPairingCode) {
         throw new Error("Enter the four-digit pairing code shown in Ableton Live");
       }
@@ -292,6 +308,10 @@ export class DawSocket {
       throw new Error(
         message.code === "unknown_device" || message.code === "invalid_signature"
           ? "This device is no longer trusted. Enter a new pairing code from Ableton Live."
+          : message.code === "expired" || message.code === "used" || message.code === "locked"
+            ? "The pairing code expired or is no longer available. Restart the Mantra control surface for a new code."
+          : message.code === "invalid"
+            ? "The pairing code was incorrect. Check the code shown in Ableton Live."
           : "Ableton Live rejected authentication"
       );
     }

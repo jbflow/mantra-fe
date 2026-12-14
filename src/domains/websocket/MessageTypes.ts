@@ -2,7 +2,17 @@ import type { Envelope, Intent, Source } from "musical-intent-protocol";
 
 export type DawRequest =
   | { type: "intent"; payload: Intent | Intent[] | Envelope | Envelope[]; source?: Source }
-  | { type: "ping" };
+  | { type: "ping" }
+  | { type: "phone_setup" | "phone_pair" };
+
+export type PhoneSetupDetails = {
+  host: string;
+  port: number;
+  certificate_path: string;
+  qr_path: string;
+  fingerprint: string;
+  qr_png: string;
+};
 
 /** A track as reported in a `state` snapshot. */
 export type DawTrackState = {
@@ -69,4 +79,7 @@ export type DawMessage =
   | { type: "result"; id: string; status: "ok" | "error"; details?: unknown }
   | { type: "error"; code: "BAD_REQUEST" | "INTERNAL_ERROR"; message: string }
   | { type: "state"; state: DawSessionState | null }
+  | ({ type: "phone_setup_result"; ok: true } & PhoneSetupDetails)
+  | { type: "phone_pair_result"; ok: true; code: string }
+  | { type: "phone_setup_result" | "phone_pair_result"; ok: false; error: string }
   | { type: "pong" };

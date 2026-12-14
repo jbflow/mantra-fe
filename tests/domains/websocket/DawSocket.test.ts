@@ -275,6 +275,44 @@ describe("DawSocket device authentication", () => {
     vi.advanceTimersByTime(10_000);
     expect(MockWebSocket.instances.at(-1)?.url).not.toBe(firstUrl);
   });
+
+  it("explains an unreachable LAN host or untrusted certificate without retrying", async () => {
+    socket = new DawSocket("wss://studio.local", 39039, 39039, 1_000, "", true, store);
+    const pending = socket.connect();
+    wsMock = MockWebSocket.instances[0]!;
+    wsMock.$close(1006, "");
+    await expect(pending).rejects.toThrow("phone trust");
+  });
+
+  it("reports an expired pairing window before submitting a code", async () => {
+    socket = new DawSocket("wss://studio.local", 39039, 39039, 1_000, "0427", true, store);
+    const pending = socket.connect();
+    wsMock = MockWebSocket.instances[0]!;
+    wsMock.$open();
+    await wsMock.$msg({ type: "auth_challenge", version: 2, nonce: SERVER_NONCE, pairing_available: false });
+    await expect(pending).rejects.toThrow("pairing code has expired");
+    expect(wsMock.send).not.toHaveBeenCalled();
+  });
+
+  it("explains an unknown remembered device and clears only its rejected credential", async () => {
+    store.credential = await createDeviceCredential();
+    socket = new DawSocket("wss://studio.local", 39039, 39039, 1_000, "", true, store);
+    const pending = socket.connect();
+    wsMock = MockWebSocket.instances[0]!;
+    await begin(wsMock);
+    await wsMock.$msg({ type: "auth_error", version: 2, code: "unknown_device" });
+    await expect(pending).rejects.toThrow("no longer trusted");
+    expect(store.clear).toHaveBeenCalledOnce();
+  });
+
+  it("requires a secure context before connecting", async () => {
+    vi.stubGlobal("isSecureContext", false);
+    socket = new DawSocket("wss://studio.local", 39039, 39039, 1_000, "", true, store);
+    await expect(socket.connect()).rejects.toThrow("secure browser context");
+    expect(MockWebSocket.instances).toHaveLength(0);
+    vi.unstubAllGlobals();
+    globalThis.WebSocket = MockWebSocket as unknown as typeof WebSocket;
+  });
 });
 
 const fromBase64Url = (value: string) => {

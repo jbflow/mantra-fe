@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MantraEngine } from "mantra-engine";
 import ActivityFeed from "@/components/activity/ActivityFeed";
 import MidiInputPanel from "@/components/midi/MidiInputPanel";
@@ -8,6 +8,8 @@ import VoiceControlPanel from "@/components/voice/VoiceControlPanel";
 import WorkflowBuilder from "@/components/workflows/WorkflowBuilder";
 import { processTranscript } from "@/domains/commands/processTranscript";
 import { WorkflowRunner } from "@/domains/workflows/WorkflowRunner";
+import { parseScannedEndpoint, type Endpoint } from "@/domains/websocket/Endpoint";
+import type { PhoneSetupDetails } from "@/domains/websocket/MessageTypes";
 import { useAnnouncements, useFeedback } from "@/hooks/useFeedback";
 import { useLiveSession } from "@/hooks/useLiveSession";
 import { useMidi } from "@/hooks/useMidi";
@@ -17,13 +19,31 @@ import { useVoice } from "@/hooks/useVoice";
 import { useWorkflows } from "@/hooks/useWorkflows";
 import AppHeader from "./AppHeader";
 import AppLayout from "./AppLayout";
+import PhoneSetupPanel from "./PhoneSetupPanel";
 
 /** Composes the application: each hook owns one concern and AppController only wires them together. */
 export default function AppController() {
   const [engine] = useState(() => new MantraEngine());
   const [pairingCode, setPairingCode] = useState("");
+  const [scannedEndpoint, setScannedEndpoint] = useState<Endpoint>();
+  const [phoneSetup, setPhoneSetup] = useState<PhoneSetupDetails | null>(null);
+  const [phoneBusy, setPhoneBusy] = useState(false);
+  const [phonePairing, setPhonePairing] = useState<{ code: string } | null>(null);
   const { preferences, hydrated, update } = usePreferences();
   const { report, errorState, error, activity } = useReport();
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.hash.slice(1));
+    if (!params.has("lan_host") && !params.has("lan_port")) return;
+    const scanned = parseScannedEndpoint(window.location.hash);
+    if (scanned) setScannedEndpoint(scanned);
+    else report.error("The scanned LAN address is invalid.");
+    window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+  }, [report]);
+  useEffect(() => {
+    if (!phonePairing) return;
+    const timer = setTimeout(() => setPhonePairing(null), 30_000);
+    return () => clearTimeout(timer);
+  }, [phonePairing]);
   const workflows = useWorkflows();
   const voiceFeedbackRef = useRef<{ pause: () => Promise<void>; resume: () => void } | null>(null);
   const pauseRecognition = useCallback(() => voiceFeedbackRef.current?.pause() ?? Promise.resolve(), []);
@@ -31,6 +51,7 @@ export default function AppController() {
   const feedback = useFeedback(preferences.feedbackLevel, preferences.feedbackDelivery, pauseRecognition, resumeRecognition);
   const live = useLiveSession({
     pairingCode,
+    endpoint: preferences.endpoint,
     enabled: hydrated,
     engine,
     report,
@@ -71,9 +92,13 @@ export default function AppController() {
     <AppLayout
       header={
         <AppHeader
+          key={JSON.stringify([preferences.endpoint, scannedEndpoint])}
           connectionStatus={live.status}
           sessionState={live.sessionState}
           pairingCode={pairingCode}
+          endpoint={preferences.endpoint}
+          scannedEndpoint={scannedEndpoint}
+          onEndpointChange={(endpoint) => { setScannedEndpoint(undefined); update({ endpoint }); }}
           onPairingCodeChange={setPairingCode}
           onForgetDevice={() => {
             void live.forgetDevice()?.then(() =>
@@ -120,9 +145,10 @@ export default function AppController() {
           onTypedCommandSubmit={voice.submitTypedCommand}
         />
       }
-      midiPanel={
+      midiPanel={<>
         <MidiInputPanel
           midiReady={midi.ready}
+          midiSupported={midi.supported}
           midiInputs={midi.inputs}
           midiOutputs={midi.outputs}
           selectedMidiInput={midi.selectedInput}
@@ -132,7 +158,30 @@ export default function AppController() {
           onLearnKey={midi.toggleLearning}
           onEnableMidi={() => void midi.enable()}
         />
-      }
+        {preferences.endpoint.mode === "local" && <PhoneSetupPanel
+          connected={live.status === "connected"}
+          busy={phoneBusy}
+          setup={phoneSetup}
+          pairingCode={phonePairing?.code ?? null}
+          onSetup={() => {
+            const pending = live.setupPhone();
+            if (!pending) { report.fail("Connect to Ableton Live on this computer first"); return; }
+            setPhoneBusy(true);
+            setPhonePairing(null);
+            void pending.then(setPhoneSetup).catch((cause: unknown) =>
+              report.fail(cause instanceof Error ? cause.message : "Phone setup failed")
+            ).finally(() => setPhoneBusy(false));
+          }}
+          onPair={() => {
+            const pending = live.startPhonePairing();
+            if (!pending) { report.fail("Connect to Ableton Live on this computer first"); return; }
+            setPhoneBusy(true);
+            void pending.then((code) => setPhonePairing({ code })).catch((cause: unknown) =>
+              report.fail(cause instanceof Error ? cause.message : "Unable to start phone pairing")
+            ).finally(() => setPhoneBusy(false));
+          }}
+        />}
+      </>}
       error={error}
       workflowBuilder={
         <WorkflowBuilder

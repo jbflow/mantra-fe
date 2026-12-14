@@ -107,10 +107,70 @@ describe("AppController - Live session state", () => {
           loop: false,
         },
       });
+
     });
     expect(container.textContent).toContain("1 track");
     expect(container.textContent).toContain("120 BPM");
     expect(container.textContent).toContain("playing");
+  });
+
+  it("restores the selected LAN endpoint before connecting", async () => {
+    localStorage.setItem("mantra-fe-preferences", JSON.stringify({
+      endpoint: { mode: "lan", host: "studio.local", port: 39039 }
+    }));
+    await mount();
+    expect(container.querySelector<HTMLInputElement>("#endpoint-host")?.value).toBe("studio.local");
+    expect(MockWebSocket.instances.at(-1)?.url).toBe("wss://studio.local:39039");
+  });
+
+  it("validates and persists an applied LAN endpoint", async () => {
+    await mount();
+    const mode = container.querySelector<HTMLSelectElement>("#endpoint-mode")!;
+    await act(async () => {
+      mode.value = "lan";
+      mode.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const host = container.querySelector<HTMLInputElement>("#endpoint-host")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(host, "192.168.1.20");
+      host.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => host.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(JSON.parse(localStorage.getItem("mantra-fe-preferences")!).endpoint)
+      .toEqual({ mode: "lan", host: "192.168.1.20", port: 39039 });
+    expect(MockWebSocket.instances.at(-1)?.url).toBe("wss://192.168.1.20:39039");
+  });
+
+  it("guides phone setup and requests a fresh pairing code", async () => {
+    await mount();
+    const socket = await say("play");
+    const setup = Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Set up phone")!;
+    await act(async () => setup.click());
+    expect(JSON.parse(socket!.send.mock.calls.at(-1)![0])).toEqual({ type: "phone_setup" });
+    await act(async () => socket!.receive({
+      type: "phone_setup_result", ok: true, host: "192.168.1.20", port: 39039,
+      certificate_path: "/Users/test/.mantra/phone-ca.cer", qr_path: "/Users/test/.mantra/connect-phone.png",
+      fingerprint: Array(32).fill("AA").join(":"), qr_png: "iVBORw0KGgoAAAA"
+    }));
+    expect(container.textContent).toContain("phone-ca.cer");
+    const pair = Array.from(container.querySelectorAll("button")).find((button) => button.textContent === "Get pairing code")!;
+    await act(async () => pair.click());
+    expect(JSON.parse(socket!.send.mock.calls.at(-1)![0])).toEqual({ type: "phone_pair" });
+    await act(async () => socket!.receive({ type: "phone_pair_result", ok: true, code: "0427" }));
+    expect(container.textContent).toContain("0427");
+  });
+
+  it("prefills a scanned address without connecting before approval", async () => {
+    window.history.replaceState(null, "", "/#lan_host=192.168.1.20&lan_port=39039");
+    try {
+      await mount();
+      expect(container.querySelector<HTMLInputElement>("#endpoint-host")?.value).toBe("192.168.1.20");
+      expect(container.textContent).toContain("Review the scanned LAN address");
+      expect(MockWebSocket.instances.at(-1)?.url).toBe("ws://localhost:39031");
+      expect(window.location.hash).toBe("");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 
   it("accepts a session with unavailable display values", async () => {
