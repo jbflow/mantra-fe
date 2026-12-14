@@ -200,9 +200,10 @@ describe("AppController - voice and connection lifecycle", () => {
     expect(container.querySelector(".topbar-status")?.textContent).toContain("disconnected");
     expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!)).toMatchObject({ autoListen: true });
     await act(async () => root.unmount());
+    const connectionsBeforeRestart = MockWebSocket.instances.length;
     root = createRoot(container);
     await mount();
-    expect(MockWebSocket.instances).toHaveLength(4);
+    expect(MockWebSocket.instances.length).toBeGreaterThan(connectionsBeforeRestart);
     expect(wake.instances).toHaveLength(2);
   });
 

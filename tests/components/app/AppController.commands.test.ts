@@ -361,7 +361,7 @@ describe("AppController - command processing", () => {
     ]);
   });
 
-  it("sends role-less track creation and never sends partially valid commands", async () => {
+  it("sends role-less track creation and compound moves without sending invalid commands", async () => {
     await mount();
     const socket = await say("create a MIDI track and play");
     expect(JSON.parse(socket!.send.mock.calls[0][0]).payload).toEqual([
@@ -369,7 +369,20 @@ describe("AppController - command processing", () => {
       { domain: "transport", intent: { action: "play" } },
     ]);
     await say("mute bass and move it below drums");
-    expect(socket!.send).toHaveBeenCalledTimes(1);
+    expect(socket!.send).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(socket!.send.mock.calls.at(-1)![0]).payload).toEqual([
+      { domain: "structure", intent: { action: "mute", target: { role: "bass" } } },
+      {
+        domain: "structure",
+        intent: {
+          action: "move_track",
+          target: { role: "bass" },
+          destination: { relative_to: { role: "drums" }, placement: "after" },
+        },
+      },
+    ]);
+    await say("mute bass and invent a track");
+    expect(socket!.send).toHaveBeenCalledTimes(2);
     expect(container.querySelector('.error-banner')?.textContent).toContain("Unrecognized intent");
   });
 

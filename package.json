@@ -13,8 +13,8 @@
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
     "bumblebee-hotword": "github:jaxcore/bumblebee-hotword",
-    "mantra-engine": "git+https://github.com/jbflow/mantra-engine.git#f18baa6e77833cdfd8623dea37ae9593e47bf159",
-    "musical-intent-protocol": "git+https://github.com/jbflow/musical-intent-protocol.git#2028316d1dbb4ca4bd9a515eee29e6fb5ba7d90e",
+    "mantra-engine": "git+https://github.com/jbflow/mantra-engine.git#df8fabd",
+    "musical-intent-protocol": "git+https://github.com/jbflow/musical-intent-protocol.git#d6f72ab",
     "next": "^16.4.6",
     "pako": "^2.1.0",
     "react": "^19.0.0",

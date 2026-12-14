@@ -60,6 +60,13 @@ const begin = async (socket: MockWebSocket) => {
     nonce: SERVER_NONCE,
     pairing_available: true
   });
+  if (sent(socket, socket.send.mock.calls.length - 1).type === "pairing_start") {
+    await socket.$msg({
+      type: "pairing_required",
+      version: 2,
+      expires_in: 30
+    });
+  }
 };
 
 const approve = async (socket: MockWebSocket) => {
@@ -89,7 +96,7 @@ describe("DawSocket device authentication", () => {
     socket.on("connected", connected);
 
     await begin(wsMock);
-    expect(sent(wsMock)).toMatchObject({
+    expect(sent(wsMock, 1)).toMatchObject({
       type: "pair_request",
       version: 2,
       code: "0427",
@@ -101,7 +108,7 @@ describe("DawSocket device authentication", () => {
     expect(connected).toHaveBeenCalledOnce();
     expect(socket.isOpen()).toBe(true);
     socket.send({ type: "ping" });
-    expect(sent(wsMock, 1)).toEqual({ type: "ping" });
+    expect(sent(wsMock, 2)).toEqual({ type: "ping" });
   });
 
   it("stores a non-extractable private key only after remembered pairing succeeds", async () => {
@@ -109,7 +116,7 @@ describe("DawSocket device authentication", () => {
     void socket.connect().catch(() => undefined);
     wsMock = MockWebSocket.instances[0]!;
     await begin(wsMock);
-    const request = sent(wsMock);
+    const request = sent(wsMock, 1);
     expect(request).toMatchObject({ type: "pair_request", remember: true });
     expect(request.public_key).toMatchObject({ kty: "EC", crv: "P-256" });
     expect(store.save).not.toHaveBeenCalled();
@@ -118,6 +125,26 @@ describe("DawSocket device authentication", () => {
     expect(store.save).toHaveBeenCalledOnce();
     expect(store.credential?.deviceId).toBe(request.device_id);
     expect(store.credential?.keyPair.privateKey.extractable).toBe(false);
+  });
+
+  it("accepts a code entered after Live requests pairing", async () => {
+    socket = new DawSocket("ws://127.0.0.1", 39031, 39038, 10_000, "", true, store);
+    const pending = socket.connect().catch(() => undefined);
+    wsMock = MockWebSocket.instances[0]!;
+    await begin(wsMock);
+    expect(sent(wsMock)).toMatchObject({ type: "pairing_start" });
+    expect(wsMock.send).toHaveBeenCalledOnce();
+
+    void socket.connect("7261");
+    await vi.waitFor(() => expect(wsMock.send).toHaveBeenCalledTimes(2));
+    expect(sent(wsMock, 1)).toMatchObject({
+      type: "pair_request",
+      code: "7261",
+      remember: true
+    });
+    await approve(wsMock);
+    await pending;
+    expect(store.credential?.deviceId).toBe(sent(wsMock, 1).device_id);
   });
 
   it("proves possession of a remembered device key without sending the pairing code", async () => {
@@ -142,6 +169,18 @@ describe("DawSocket device authentication", () => {
     expect(verified).toBe(true);
     await approve(wsMock);
     expect(socket.isOpen()).toBe(true);
+  });
+
+  it("clears a revoked or corrupt remembered identity and requires pairing again", async () => {
+    store.credential = await createDeviceCredential();
+    socket = new DawSocket("ws://127.0.0.1", 39031, 39038, 10_000, "", true, store);
+    const failure = socket.connect().catch((error: Error) => error);
+    wsMock = MockWebSocket.instances[0]!;
+    await begin(wsMock);
+    await wsMock.$msg({ type: "auth_error", version: 2, code: "unknown_device" });
+    expect(store.clear).toHaveBeenCalledOnce();
+    expect(await failure).toBeInstanceOf(Error);
+    expect(wsMock.close).toHaveBeenCalledWith(1008, "Authentication failed");
   });
 
   it("reconnects a remembered device on the same port after a dropped connection", async () => {
@@ -241,14 +280,17 @@ describe("DawSocket device authentication", () => {
     expect(store.clear).not.toHaveBeenCalled();
   });
 
-  it("does not authenticate when the pairing code is absent or malformed", async () => {
+  it("waits for a pairing code instead of rejecting a first connection", async () => {
     socket = new DawSocket("ws://127.0.0.1", 39031, 39038, 10_000, "12x4", false, store);
-    const pending = socket.connect().catch((error: Error) => error);
+    const pairingRequired = vi.fn();
+    socket.on("pairingRequired", pairingRequired);
+    void socket.connect().catch(() => undefined);
     wsMock = MockWebSocket.instances[0]!;
     await begin(wsMock);
-    expect(wsMock.send).not.toHaveBeenCalled();
-    expect(wsMock.close).toHaveBeenCalledWith(1008, "Authentication failed");
-    expect(await pending).toBeInstanceOf(Error);
+    expect(sent(wsMock)).toMatchObject({ type: "pairing_start", version: 2 });
+    expect(wsMock.send).toHaveBeenCalledOnce();
+    expect(wsMock.close).not.toHaveBeenCalled();
+    expect(pairingRequired).toHaveBeenCalledWith({ expiresIn: 30 });
   });
 
   it("does not trust application messages before auth_ok", async () => {
@@ -274,6 +316,18 @@ describe("DawSocket device authentication", () => {
     expect(wsMock.close).toHaveBeenCalled();
     vi.advanceTimersByTime(10_000);
     expect(MockWebSocket.instances.at(-1)?.url).not.toBe(firstUrl);
+  });
+
+  it("expires an unattended pairing attempt without saving a credential", async () => {
+    vi.useFakeTimers();
+    socket = new DawSocket("ws://127.0.0.1", 39031, 39038, 10_000, "", true, store);
+    const failure = socket.connect().catch((error: Error) => error);
+    wsMock = MockWebSocket.instances[0]!;
+    await begin(wsMock);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await failure).toEqual(expect.objectContaining({ message: expect.stringContaining("expired") }));
+    expect(store.save).not.toHaveBeenCalled();
+    expect(wsMock.close).toHaveBeenCalledWith(1008, "Authentication failed");
   });
 });
 

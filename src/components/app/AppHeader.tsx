@@ -6,6 +6,7 @@ type Props = {
   connectionStatus: ConnectionStatus;
   sessionState: DawSessionState | null;
   pairingCode: string;
+  pairingExpiresIn: number | null;
   onPairingCodeChange: (value: string) => void;
   onForgetDevice: () => void;
   onConnect: () => void;
@@ -13,9 +14,10 @@ type Props = {
 };
 
 export default function AppHeader({
-  connectionStatus, sessionState, pairingCode, onPairingCodeChange, onForgetDevice, onConnect,
+  connectionStatus, sessionState, pairingCode, pairingExpiresIn, onPairingCodeChange, onForgetDevice, onConnect,
   onDisconnect
 }: Props) {
+  const pairingRequired = pairingExpiresIn !== null;
   return (
     <header className="topbar">
       <a className="brand-lockup" href="#main" aria-label="Mantra FE home">
@@ -36,7 +38,9 @@ export default function AppHeader({
         </div>
       )}
       <div className="endpoint-control">
-        <label htmlFor="pairing-code">Pairing code</label>
+        <label htmlFor="pairing-code">
+          {pairingRequired ? "Pairing code shown in Ableton Live" : "Pairing code"}
+        </label>
         <input
           id="pairing-code"
           inputMode="numeric"
@@ -47,8 +51,13 @@ export default function AppHeader({
           value={pairingCode}
           onChange={(event) => onPairingCodeChange(event.target.value.replace(/\D/gu, "").slice(0, 4))}
         />
-        <button className="button button-dark" type="button" onClick={onConnect} disabled={connectionStatus === "connecting"}>
-          {connectionStatus === "connecting" ? "Connecting…" : connectionStatus === "connected" ? "Reconnect" : "Connect"}
+        <button
+          className="button button-dark"
+          type="button"
+          onClick={onConnect}
+          disabled={connectionStatus === "connecting" && (!pairingRequired || pairingCode.length !== 4)}
+        >
+          {pairingRequired ? "Pair" : connectionStatus === "connecting" ? "Connecting…" : connectionStatus === "connected" ? "Reconnect" : "Connect"}
         </button>
         <button className="button button-secondary" type="button" onClick={onDisconnect} disabled={connectionStatus === "disconnected"}>Disconnect</button>
         <button className="button button-secondary" type="button" onClick={onForgetDevice}>

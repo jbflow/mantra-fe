@@ -21,6 +21,7 @@ export const useLiveSession = ({
 }: Options) => {
   const [status, setStatus] = useState<ConnectionStatus>("disconnected");
   const [sessionState, setSessionState] = useState<DawSessionState | null>(null);
+  const [pairingExpiresIn, setPairingExpiresIn] = useState<number | null>(null);
   const sessionRef = useRef<LiveSession | null>(null);
   const onFeedbackRef = useLatest(onFeedback);
   const lastSessionError = useRef<string | undefined>(undefined);
@@ -43,12 +44,17 @@ export const useLiveSession = ({
 
   useEffect(() => {
     if (!enabled) return;
-    if (pairingCode.length > 0 && pairingCode.length < 4) return;
-    const socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, pairingCode, true);
+    const socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, "", true);
     const session = new LiveSession(socket, engine, {
       report: sessionReport,
-      onStatus: setStatus,
+      onStatus: (nextStatus) => {
+        setStatus(nextStatus);
+        if (nextStatus === "connected" || nextStatus === "disconnected" || nextStatus === "error") {
+          setPairingExpiresIn(null);
+        }
+      },
       onSession: setSessionState,
+      onPairingRequired: setPairingExpiresIn,
       onFeedback: (event) => onFeedbackRef.current(event)
     });
     session.start();
@@ -58,14 +64,21 @@ export const useLiveSession = ({
       session.dispose();
       if (sessionRef.current === session) sessionRef.current = null;
     };
-  }, [pairingCode, enabled, engine, sessionReport, onFeedbackRef]);
+  }, [enabled, engine, sessionReport, onFeedbackRef]);
+
+  useEffect(() => {
+    if (/^\d{4}$/u.test(pairingCode)) {
+      void sessionRef.current?.ensureConnected(pairingCode);
+    }
+  }, [pairingCode]);
 
   const getSession = useCallback(() => sessionRef.current, []);
   return {
     status,
     sessionState,
+    pairingExpiresIn,
     getSession,
-    connect: useCallback(() => sessionRef.current?.reconnect(), []),
+    connect: useCallback((pairingCode?: string) => sessionRef.current?.reconnect(pairingCode), []),
     disconnect: useCallback(() => sessionRef.current?.disconnect(), []),
     forgetDevice: useCallback(() => sessionRef.current?.forgetDevice(), [])
   };
