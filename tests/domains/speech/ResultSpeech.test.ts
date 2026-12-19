@@ -31,7 +31,7 @@ describe("describeResult", () => {
   });
 
   it("falls back to a readable version of an unmapped action", () => {
-    const intent: Intent = { domain: "pitch", intent: { action: "set_series", series: [60, 62] } };
+    const intent: Intent = { domain: "time_point", intent: { action: "set_series", series: [60, 62] } };
     expect(describeResult(intent, "ok", undefined)).toBe("set series");
   });
 

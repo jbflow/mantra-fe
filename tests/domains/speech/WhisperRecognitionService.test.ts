@@ -60,7 +60,7 @@ describe('WhisperRecognitionService', () => {
       domain: 'parameters',
       intent: { action: 'increase', target: { role: 'bass', parameter_name: 'attack' }, amount: 5 },
     })).toMatch(/^increase, bass, /);
-    expect(whisperVocabulary({ domain: 'pitch', intent: { action: 'transform_series', operation: 'rotate' } }))
+    expect(whisperVocabulary({ domain: 'time_point', intent: { action: 'transform_series', operation: 'rotate' } }))
       .toContain('transform series');
   });
 

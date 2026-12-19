@@ -355,9 +355,9 @@ describe("AppController - command processing", () => {
 
   it("passes series values and track targets through without narrowing the intent", async () => {
     await mount();
-    const socket = await typeCommand("set pitch series to 60, 62 on drums");
+    const socket = await typeCommand("set time point series to 60, 62 on drums");
     expect(JSON.parse(socket!.send.mock.calls[0][0]).payload).toEqual([
-      { domain: "pitch", intent: { action: "set_series", series: [60, 62], target: { role: "drums" } } },
+      { domain: "time_point", intent: { action: "set_series", series: [60, 62], target: { role: "drums" } } },
     ]);
   });
 
