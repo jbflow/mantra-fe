@@ -4,6 +4,7 @@ import { TinyEmitter } from "@/domains/shared/TinyEmitter";
 import type { DawMessage, DawSessionState } from "@/domains/websocket";
 import { LiveSession, type SessionSocket } from "@/domains/session/LiveSession";
 import { validSessionState } from "../../../tests/fixtures/sessionState";
+import { processTranscript } from "@/domains/commands/processTranscript";
 
 /** Two visible tracks, Bass selected, so "mute bass", "select lead" and "mute it" resolve against real names. */
 const twoTrackState = (): DawSessionState => {
@@ -52,7 +53,7 @@ const setup = () => {
   session.start();
   socket.open = true;
   socket.emit("message", { type: "state", state: twoTrackState() });
-  return { socket, host, session };
+  return { socket, host, session, engine };
 };
 
 describe("core intents from typed text reach the socket", () => {
@@ -69,5 +70,30 @@ describe("core intents from typed text reach the socket", () => {
 
     expect(host.report.fail).not.toHaveBeenCalled();
     expect(socket.sent).toEqual([{ type: "intent", payload: expected, source: "ui" }]);
+  });
+});
+
+describe("spoken final transcripts reach the socket through processTranscript", () => {
+  it("routes a web-speech final segment to a core intent", async () => {
+    const { socket, session, host, engine } = setup();
+    const runner = { running: false, run: vi.fn() };
+
+    const outcome = await processTranscript(
+      { provider: "web-speech", segments: [{ transcript: "mute bass" }] } as never,
+      {
+        getSession: () => session as never,
+        engine,
+        runner: runner as never,
+        getWorkflows: () => [],
+        report: host.report as never
+      },
+      { onAccepted: vi.fn(), onResolved: vi.fn() }
+    );
+
+    expect(outcome).toBe("done");
+    expect(runner.run).not.toHaveBeenCalled();
+    expect(socket.sent).toEqual([
+      { type: "intent", payload: [{ domain: "structure", intent: { action: "mute", target: { track_name: "Bass" } } }], source: "ui" }
+    ]);
   });
 });
