@@ -23,6 +23,8 @@ type Events = {
 const AUTH_VERSION = 2;
 const AUTH_TIMEOUT_MS = 5_000;
 const HEX_64 = /^[0-9a-f]{64}$/;
+/** Matches the six-digit code Ableton Live shows for pairing. */
+export const PAIRING_CODE_PATTERN = /^\d{6}$/u;
 
 /**
  * DawSocket manages a resilient WebSocket connection that automatically rotates ports
@@ -84,7 +86,7 @@ export class DawSocket {
       });
     }
     if (this.awaitingPairingCode && this.ws?.readyState === WebSocket.OPEN) {
-      if (/^\d{4}$/u.test(this.pairingCode)) {
+      if (PAIRING_CODE_PATTERN.test(this.pairingCode)) {
         const ws = this.ws;
         void this.sendPairingRequest(ws, this.pairingCode).catch((cause) => {
           this.failAuthentication(
@@ -297,7 +299,7 @@ export class DawSocket {
       ), Math.ceil(message.expires_in * 1_000));
       this.emitter.emit("pairingRequired", { expiresIn: message.expires_in });
       const code = this.pairingCode.trim();
-      if (/^\d{4}$/u.test(code)) await this.sendPairingRequest(ws, code);
+      if (PAIRING_CODE_PATTERN.test(code)) await this.sendPairingRequest(ws, code);
       return;
     }
     if (message.type === "auth_error" && !this.authenticated) {
@@ -341,7 +343,7 @@ export class DawSocket {
       this.ws !== ws
       || !this.awaitingPairingCode
       || this.authenticationRequestSent
-      || !/^\d{4}$/u.test(code)
+      || !PAIRING_CODE_PATTERN.test(code)
     ) return;
     this.authenticationRequestSent = true;
     if (this.rememberDevice) {
@@ -373,6 +375,8 @@ export class DawSocket {
     this.authenticationRequestSent = false;
     this.awaitingPairingCode = false;
     this.pendingCredential = undefined;
+    // A failed attempt must not replay its code on the next connection; the user enters a fresh one.
+    this.pairingCode = "";
     this.clearAuthTimer();
     this.emitter.emit("error", error);
     this.rejectPendingConnection(error);

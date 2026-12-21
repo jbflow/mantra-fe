@@ -63,7 +63,7 @@ vi.mock("@/domains/speech/TtsService", () => ({
 describe("AppController - Live session state", () => {
   let container: HTMLDivElement;
   let root: Root;
-  const { mount, say, typeCommand } =
+  const { mount, say, typeCommand, enterPairingCode } =
     createAppControllerHarness(() => container, () => root);
 
   beforeEach(() => {
@@ -269,6 +269,7 @@ describe("AppController - Live session state", () => {
     await act(async () => speech.final?.({ provider: "web-speech", segments: [{ transcript: "play" }] }));
     const socket = MockWebSocket.instances.at(-1)!;
     await act(async () => socket.open(false));
+    await enterPairingCode();
     expect(socket.send).not.toHaveBeenCalled();
     expect(container.querySelector('.error-banner')?.textContent).toContain("fresh Ableton session snapshot");
     await typeCommand("stop");
