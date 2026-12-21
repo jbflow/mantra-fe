@@ -65,6 +65,8 @@ export const useAnnouncements = (
       emit({ type: "connection", status: "reconnecting" });
     } else if (connectionStatus === "disconnected" && previous !== "disconnected") {
       emit({ type: "connection", status: "disconnected" });
+    } else if (connectionStatus === "error") {
+      emit({ type: "connection", status: "failed" });
     }
     // Transitions are driven by the status alone.
     // eslint-disable-next-line react-hooks/exhaustive-deps
