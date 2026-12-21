@@ -18,6 +18,8 @@ import { useWorkflows } from "@/hooks/useWorkflows";
 import AppHeader from "./AppHeader";
 import AppLayout from "./AppLayout";
 import PairingDialog from "./PairingDialog";
+import RemoteScriptDialog from "./RemoteScriptDialog";
+import { evaluateRemoteScript } from "@/domains/compatibility/remoteScriptVersion";
 
 /** Composes the application: each hook owns one concern and AppController only wires them together. */
 export default function AppController() {
@@ -35,6 +37,8 @@ export default function AppController() {
     report,
     onFeedback: feedback.emit
   });
+  const scriptState = evaluateRemoteScript(live.scriptInfo);
+  const [scriptDialogOpen, setScriptDialogOpen] = useState(false);
   useAnnouncements(feedback.emit, errorState, live.status);
 
   // MIDI triggers capture, and capture is started by the voice pipeline, which in turn depends on MIDI
@@ -72,6 +76,8 @@ export default function AppController() {
         <AppHeader
           connectionStatus={live.status}
           sessionState={live.sessionState}
+          scriptState={scriptState}
+          onInstallScript={() => setScriptDialogOpen(true)}
           onForgetDevice={() => {
             void live.forgetDevice()?.then(() =>
               report.activity("This browser no longer remembers the Ableton device key", "received")
@@ -89,6 +95,14 @@ export default function AppController() {
           onSubmit={(code) => void live.submitPairingCode(code)}
           onRetry={() => void live.connect()}
           onCancel={live.disconnect}
+        />
+      }
+      installDialog={
+        <RemoteScriptDialog
+          open={scriptDialogOpen}
+          state={scriptState}
+          reportedVersion={live.scriptInfo?.scriptVersion}
+          onClose={() => setScriptDialogOpen(false)}
         />
       }
       voicePanel={

@@ -111,6 +111,25 @@ describe("DawSocket device authentication", () => {
     expect(sent(wsMock, 2)).toEqual({ type: "ping" });
   });
 
+  it("reports the Remote Script version and protocol from the auth challenge", async () => {
+    socket = new DawSocket("ws://127.0.0.1", 39031, 39038, 10_000, "042713", false, store);
+    void socket.connect().catch(() => undefined);
+    wsMock = MockWebSocket.instances[0]!;
+    const scriptInfo = vi.fn();
+    socket.on("scriptInfo", scriptInfo);
+
+    wsMock.$open();
+    await wsMock.$msg({
+      type: "auth_challenge",
+      version: 2,
+      nonce: SERVER_NONCE,
+      script_version: "0.4.0",
+      protocol_version: 2,
+      pairing_available: true
+    });
+    expect(scriptInfo).toHaveBeenCalledWith({ scriptVersion: "0.4.0", protocolVersion: 2 });
+  });
+
   it("stores a non-extractable private key only after remembered pairing succeeds", async () => {
     socket = new DawSocket("ws://127.0.0.1", 39031, 39038, 10_000, "812045", true, store);
     void socket.connect().catch(() => undefined);

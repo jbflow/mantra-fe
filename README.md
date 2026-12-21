@@ -14,6 +14,22 @@ documented in the central Mantra guides:
 - [Connect Ableton Live](https://github.com/jbflow/mantra-docs/blob/main/docs/ABLETON_LIVE.md)
 - [Troubleshooting](https://github.com/jbflow/mantra-docs/blob/main/docs/TROUBLESHOOTING.md)
 
+### Install or update the Remote Script from the app
+
+When the app connects to Live and detects a missing or outdated Remote Script, the header shows
+**Install Remote Script** or **Update Remote Script**. The dialog asks you to choose Live's Remote
+Scripts folder, then writes the Mantra script there. The package is served from this app, checked
+against the SHA-256 pinned in `src/domains/compatibility/compatibility.json`, and written to a
+staging folder before it replaces the existing script. Downgrades and versions outside the supported
+range are refused.
+
+Install needs Chrome or another Chromium browser with the File System Access API, on a secure
+context such as `localhost`. Restart Live after installing, then set Control Surface to Mantra. If
+the folder picker is unavailable, the dialog shows the package URL and SHA-256 for a manual install.
+
+The package is built from `mantra-remote-script` by `scripts/package_remote_script.py` and copied to
+`public/downloads/` when a new Remote Script version is released.
+
 ## Ableton connection authentication
 
 Open the app on the computer running Live. It automatically searches localhost ports `39031` through

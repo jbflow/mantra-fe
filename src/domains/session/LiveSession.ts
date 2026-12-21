@@ -25,6 +25,7 @@ export type LiveSessionHost = {
   onSession: (state: DawSessionState | null) => void;
   onFeedback: (event: FeedbackEvent) => void;
   onPairingRequired?: (expiresIn: number) => void;
+  onScriptInfo?: (info: { scriptVersion?: string; protocolVersion?: number }) => void;
 };
 
 const describeDetails = (details: unknown) =>
@@ -71,6 +72,7 @@ export class LiveSession {
     this.socket.on("connected", this.onConnected);
     this.socket.on("disconnected", this.onDisconnected);
     this.socket.on("pairingRequired", this.onPairingRequired);
+    this.socket.on("scriptInfo", this.onScriptInfo);
     this.socket.on("error", this.onSocketError);
     this.socket.on("message", this.onMessage);
     this.host.onStatus("disconnected");
@@ -81,6 +83,7 @@ export class LiveSession {
     this.socket.off("connected", this.onConnected);
     this.socket.off("disconnected", this.onDisconnected);
     this.socket.off("pairingRequired", this.onPairingRequired);
+    this.socket.off("scriptInfo", this.onScriptInfo);
     this.socket.off("error", this.onSocketError);
     this.socket.off("message", this.onMessage);
     this.socket.disconnect();
@@ -251,6 +254,10 @@ export class LiveSession {
   private onPairingRequired = ({ expiresIn }: { expiresIn: number }) => {
     this.host.onStatus("connecting");
     this.host.onPairingRequired?.(expiresIn);
+  };
+
+  private onScriptInfo = (info: { scriptVersion?: string; protocolVersion?: number }) => {
+    this.host.onScriptInfo?.(info);
   };
 
   private onDisconnected = ({ code }: { code: number }) => {

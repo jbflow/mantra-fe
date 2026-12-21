@@ -5,6 +5,7 @@ import type { ConnectionStatus } from "@/domains/session/types";
 import type { FeedbackEvent } from "@/domains/speech/FeedbackService";
 import { DawSocket, type DawSessionState } from "@/domains/websocket";
 import { useLatest } from "./useLatest";
+import type { ScriptInfo } from "@/domains/compatibility/remoteScriptVersion";
 
 type Options = {
   /** The session is only created once stored preferences have been applied. */
@@ -26,6 +27,8 @@ export const useLiveSession = ({ enabled, engine, report, onFeedback }: Options)
   const [status, setStatus] = useState<ConnectionStatus>("disconnected");
   const [sessionState, setSessionState] = useState<DawSessionState | null>(null);
   const [pairing, setPairing] = useState<PairingPrompt | null>(null);
+  /** `null` until a challenge arrives; afterwards the version the Remote Script reported (undefined for pre-0.4 scripts). */
+  const [scriptInfo, setScriptInfo] = useState<ScriptInfo | null>(null);
   const sessionRef = useRef<LiveSession | null>(null);
   const onFeedbackRef = useLatest(onFeedback);
   const lastSessionError = useRef<string | undefined>(undefined);
@@ -60,6 +63,7 @@ export const useLiveSession = ({ enabled, engine, report, onFeedback }: Options)
       },
       onSession: setSessionState,
       onPairingRequired: (expiresIn) => setPairing({ expiresIn }),
+      onScriptInfo: setScriptInfo,
       onFeedback: (event) => onFeedbackRef.current(event)
     });
     session.start();
@@ -76,6 +80,7 @@ export const useLiveSession = ({ enabled, engine, report, onFeedback }: Options)
     status,
     sessionState,
     pairing,
+    scriptInfo,
     getSession,
     connect: useCallback(() => sessionRef.current?.reconnect(), []),
     /** Sends the code shown in Ableton Live and clears the error from the previous attempt. */

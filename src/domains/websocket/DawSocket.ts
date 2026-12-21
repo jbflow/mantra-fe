@@ -16,6 +16,8 @@ type Events = {
   connected: undefined;
   disconnected: { code: number; reason: string };
   pairingRequired: { expiresIn: number };
+  /** Versions reported by the Remote Script in its challenge. Older scripts omit `scriptVersion`. */
+  scriptInfo: { scriptVersion?: string; protocolVersion?: number };
   message: DawMessage;
   error: Error;
 };
@@ -258,6 +260,10 @@ export class DawSocket {
       ) {
         throw new Error("Invalid Ableton Live authentication challenge");
       }
+      this.emitter.emit("scriptInfo", {
+        scriptVersion: typeof message.script_version === "string" ? message.script_version : undefined,
+        protocolVersion: typeof message.protocol_version === "number" ? message.protocol_version : undefined
+      });
       let credential: DeviceCredential | undefined;
       try {
         credential = await this.credentialStore.load();

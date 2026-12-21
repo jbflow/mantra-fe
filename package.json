@@ -13,6 +13,7 @@
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
     "bumblebee-hotword": "github:jaxcore/bumblebee-hotword",
+    "fflate": "0.8.4",
     "mantra-engine": "github:jbflow/mantra-engine#v0.2.0-beta.1",
     "musical-intent-protocol": "github:jbflow/musical-intent-protocol#v0.3.1",
     "next": "^16.4.6",

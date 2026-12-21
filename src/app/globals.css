@@ -223,6 +223,15 @@ a:focus-visible {
 .pairing-form input { height: var(--control-height-large); padding: 0 11px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font-family: var(--font-geist-mono), monospace; font-size: 20px; letter-spacing: 0.2em; }
 .pairing-error { margin: 0; padding: 10px; border: 1px solid var(--coral-border); border-radius: var(--radius-md); background: var(--coral-soft); color: var(--coral-strong); font-size: var(--font-size-body-small); overflow-wrap: anywhere; }
 .pairing-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.script-install-dialog { width: min(520px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); overflow-y: auto; }
+.script-install-dialog::backdrop { background: rgb(0 0 0 / 0.35); }
+.script-install-dialog h2 { margin: 0 0 8px; font-size: var(--font-size-body); }
+.script-install-content { display: grid; gap: var(--space-2); color: var(--muted); font-size: var(--font-size-body-small); }
+.script-install-content p, .script-install-content ol { margin: 0; }
+.script-install-content ol { padding-left: 20px; display: grid; gap: 4px; }
+.script-install-content code { font-family: var(--font-geist-mono), monospace; overflow-wrap: anywhere; }
+.script-install-error { margin: 0; padding: 10px; border: 1px solid var(--coral-border); border-radius: var(--radius-md); background: var(--coral-soft); color: var(--coral-strong); font-size: var(--font-size-body-small); overflow-wrap: anywhere; }
+.script-install-actions { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-2); }
 .error-banner { margin: 0 14px 14px; padding: 10px; border: 1px solid var(--coral-border); border-radius: var(--radius-md); background: var(--coral-soft); color: var(--coral-strong); font-size: var(--font-size-body-small); overflow-wrap: anywhere; }
 .app-footer { display: flex; justify-content: space-between; padding: 10px var(--space-7); color: var(--muted); font-family: var(--font-geist-mono), monospace; font-size: var(--font-size-micro); letter-spacing: 0.08em; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }

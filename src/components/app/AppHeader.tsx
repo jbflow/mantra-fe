@@ -1,16 +1,25 @@
 import type { ConnectionStatus } from "@/domains/session/types";
 import type { DawSessionState } from "@/domains/websocket";
+import type { RemoteScriptState } from "@/domains/compatibility/remoteScriptVersion";
 
 type Props = {
   connectionStatus: ConnectionStatus;
   sessionState: DawSessionState | null;
+  scriptState: RemoteScriptState;
+  onInstallScript: () => void;
   onForgetDevice: () => void;
   onConnect: () => void;
   onDisconnect: () => void;
 };
 
+const scriptButtonLabel: Partial<Record<RemoteScriptState, string>> = {
+  unknown: "Install Remote Script",
+  outdated: "Update Remote Script",
+  incompatible: "Remote Script mismatch"
+};
+
 export default function AppHeader({
-  connectionStatus, sessionState, onForgetDevice, onConnect, onDisconnect
+  connectionStatus, sessionState, scriptState, onInstallScript, onForgetDevice, onConnect, onDisconnect
 }: Props) {
   return (
     <header className="topbar">
@@ -30,6 +39,11 @@ export default function AppHeader({
             {sessionState.tracks.length} track{sessionState.tracks.length === 1 ? "" : "s"} · {sessionState.tempo} BPM · {sessionState.is_playing ? "playing" : "stopped"}
           </strong>
         </div>
+      )}
+      {scriptButtonLabel[scriptState] && (
+        <button className="button button-secondary" type="button" onClick={onInstallScript}>
+          {scriptButtonLabel[scriptState]}
+        </button>
       )}
       <div className="endpoint-control">
         <button
