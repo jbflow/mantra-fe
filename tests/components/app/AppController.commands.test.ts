@@ -63,7 +63,7 @@ vi.mock("@/domains/speech/TtsService", () => ({
 describe("AppController - command processing", () => {
   let container: HTMLDivElement;
   let root: Root;
-  const { mount, say, typeCommand } =
+  const { mount, say, typeCommand, enterPairingCode } =
     createAppControllerHarness(() => container, () => root);
 
   beforeEach(() => {
@@ -123,6 +123,7 @@ describe("AppController - command processing", () => {
     expect(speech.start).toHaveBeenCalledOnce();
     const socket = MockWebSocket.instances.at(-1)!;
     await act(async () => socket.open());
+    await enterPairingCode();
     expect(button.disabled).toBe(false);
     await act(async () => button.click());
     expect(speech.start).toHaveBeenCalledTimes(2);

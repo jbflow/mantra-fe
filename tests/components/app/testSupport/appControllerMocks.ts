@@ -37,8 +37,14 @@ export const emptyState = {
   is_playing: false, record_mode: false, loop: false,
 };
 
-const PAIRING_CODE = "1234";
+export const PAIRING_CODE = "123456";
 const SERVER_NONCE = "11".repeat(32);
+
+// jsdom does not implement the native dialog methods that PairingDialog relies on.
+if (!HTMLDialogElement.prototype.showModal) {
+  HTMLDialogElement.prototype.showModal = function showModal() { this.open = true; };
+  HTMLDialogElement.prototype.close = function close() { this.open = false; };
+}
 
 export class MockWebSocket {
   static OPEN = 1;
@@ -48,6 +54,8 @@ export class MockWebSocket {
   private authentication?: Promise<void>;
   private snapshotOnAuth = false;
   authRequests: Array<Record<string, unknown>> = [];
+  /** When set, answers pair/device auth with this `auth_error` code instead of `auth_ok`. */
+  authError?: string;
   send = vi.fn((raw: string) => {
     const message = JSON.parse(raw) as Record<string, unknown>;
     if (message.type === "pairing_start") {
@@ -60,6 +68,10 @@ export class MockWebSocket {
     }
     if (message.type !== "pair_request" && message.type !== "device_auth") return;
     this.authRequests.push(message);
+    if (this.authError) {
+      this.authentication = Promise.resolve().then(() => this.receive({ type: "auth_error", version: 2, code: this.authError }));
+      return;
+    }
     this.authentication = Promise.resolve().then(async () => {
       this.send.mockClear();
       await this.receive({ type: "auth_ok", version: 2 });

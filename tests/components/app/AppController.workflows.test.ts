@@ -63,7 +63,7 @@ vi.mock("@/domains/speech/TtsService", () => ({
 describe("AppController - workflows", () => {
   let container: HTMLDivElement;
   let root: Root;
-  const { mount, say, typeCommand, saveWorkflow, workflowEnvelope, completeStep } =
+  const { mount, say, typeCommand, enterPairingCode, saveWorkflow, workflowEnvelope, completeStep } =
     createAppControllerHarness(() => container, () => root);
 
   beforeEach(() => {
@@ -154,6 +154,7 @@ describe("AppController - workflows", () => {
     await act(async () => speech.final?.({ provider: "web-speech", segments: [{ transcript: "my command" }] }));
     const socket = MockWebSocket.instances.at(-1)!;
     await act(async () => socket.open(false));
+    await enterPairingCode();
     expect(socket.send).not.toHaveBeenCalled();
     await act(async () => socket.receive({ type: "state", state: emptyState }));
     expect(socket.send).toHaveBeenCalledOnce();

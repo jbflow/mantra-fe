@@ -114,8 +114,6 @@ a:focus-visible {
 .status-connecting,.voice-processing { background: var(--warning); }
 .status-error,.voice-error { background: var(--coral); }
 .endpoint-control { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
-.endpoint-control label { color: var(--muted); font-size: var(--font-size-caption); font-weight: 650; }
-.endpoint-control input { width: min(250px, 24vw); height: var(--control-height-small); padding: 0 9px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font-family: var(--font-geist-mono), monospace; font-size: var(--font-size-caption); }
 .app-main { width: min(1560px, 100%); flex: 1; display: grid; grid-template-columns: 310px minmax(0, 1fr); gap: var(--space-4); margin: 0 auto; padding: 18px; }
 .control-rail,.workflow-panel,.activity-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
 .control-rail { align-self: start; overflow: hidden; }
@@ -216,6 +214,15 @@ a:focus-visible {
 .activity-received { background: var(--blue); }
 .activity-error { background: var(--coral); }
 .activity-midi { background: var(--warning); }
+.pairing-dialog { width: min(360px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); }
+.pairing-dialog::backdrop { background: rgb(0 0 0 / 0.35); }
+.pairing-dialog h2 { margin: 0 0 8px; font-size: var(--font-size-body); }
+.pairing-dialog p { margin: 0 0 12px; color: var(--muted); font-size: var(--font-size-body-small); }
+.pairing-form { display: grid; gap: var(--space-2); }
+.pairing-form label { color: var(--muted); font-size: var(--font-size-caption); font-weight: 650; }
+.pairing-form input { height: var(--control-height-large); padding: 0 11px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font-family: var(--font-geist-mono), monospace; font-size: 20px; letter-spacing: 0.2em; }
+.pairing-error { margin: 0; padding: 10px; border: 1px solid var(--coral-border); border-radius: var(--radius-md); background: var(--coral-soft); color: var(--coral-strong); font-size: var(--font-size-body-small); overflow-wrap: anywhere; }
+.pairing-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
 .error-banner { margin: 0 14px 14px; padding: 10px; border: 1px solid var(--coral-border); border-radius: var(--radius-md); background: var(--coral-soft); color: var(--coral-strong); font-size: var(--font-size-body-small); overflow-wrap: anywhere; }
 .app-footer { display: flex; justify-content: space-between; padding: 10px var(--space-7); color: var(--muted); font-family: var(--font-geist-mono), monospace; font-size: var(--font-size-micro); letter-spacing: 0.08em; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
@@ -225,7 +232,6 @@ a:focus-visible {
   .app-main { grid-template-columns: 270px minmax(0, 1fr); padding: 12px; gap: 12px; }
   .workflow-layout { grid-template-columns: 200px minmax(0, 1fr); }
   .midi-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .endpoint-control input { width: 190px; }
 }
 
 @media (max-width: 760px) {
@@ -233,7 +239,6 @@ a:focus-visible {
   .brand-lockup { min-width: 0; margin-right: auto; }
   .topbar-status { order: 2; }
   .endpoint-control { width: 100%; order: 3; margin: 0; }
-  .endpoint-control input { flex: 1; width: 0; }
   .app-main { display: flex; flex-direction: column; padding: 10px; }
   .control-rail { display: grid; grid-template-columns: 1fr 1fr; }
   .device-section { border-top: 0; border-left: 1px solid var(--line); }

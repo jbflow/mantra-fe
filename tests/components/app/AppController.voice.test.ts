@@ -64,7 +64,7 @@ import AppController from "@/components/app/AppController";
 describe("AppController - voice and connection lifecycle", () => {
   let container: HTMLDivElement;
   let root: Root;
-  const { mount, toggle, say } =
+  const { mount, toggle, say, enterPairingCode } =
     createAppControllerHarness(() => container, () => root);
 
   beforeEach(() => {
@@ -183,13 +183,13 @@ describe("AppController - voice and connection lifecycle", () => {
     const detector = wake.instances[0];
     expect(detector.start).toHaveBeenCalledOnce();
     await act(async () => MockWebSocket.instances[0].open(false));
-    const pairing = container.querySelector<HTMLInputElement>("#pairing-code")!;
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(pairing, "1234");
-      pairing.dispatchEvent(new Event("input", { bubbles: true }));
+      const code = container.querySelector<HTMLInputElement>("dialog #pairing-code")!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(code, "123456");
+      code.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    await act(async () => container.querySelector<HTMLButtonElement>(".endpoint-control button")!.click());
-    const connectedSocket = MockWebSocket.instances.at(-1)!;
+    await act(async () => container.querySelector<HTMLFormElement>("dialog form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    const connectedSocket = MockWebSocket.instances[0];
     await act(async () => connectedSocket.open(false));
     expect(container.querySelector(".topbar-status")?.textContent).toContain("connecting");
     await act(async () => connectedSocket.receive({ type: "state", state: emptyState }));
@@ -232,6 +232,7 @@ describe("AppController - voice and connection lifecycle", () => {
       expect(MockWebSocket.instances).toHaveLength(initialCount + 1);
       const second = MockWebSocket.instances.at(-1)!;
       await act(async () => second.open(false));
+      await enterPairingCode();
       expect(container.querySelector(".topbar-status")?.textContent).toContain("connecting");
       await act(async () => second.receive({ type: "state", state: emptyState }));
       expect(container.querySelector(".topbar-status")?.textContent).toContain("connected");
@@ -315,20 +316,22 @@ describe("AppController - voice and connection lifecycle", () => {
     const initial = MockWebSocket.instances.at(-1)!;
     expect(initial.url).toBe("ws://localhost:39031");
     expect(container.querySelector("#engine-url")).toBeNull();
-    await act(async () => initial.open(false));
+    await act(async () => initial.open());
 
-    const pairing = container.querySelector<HTMLInputElement>("#pairing-code")!;
+    const pairing = container.querySelector<HTMLInputElement>("dialog #pairing-code")!;
     const setCode = async (value: string) => act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(pairing, value);
       pairing.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    const submit = async () => act(async () => pairing.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     const count = MockWebSocket.instances.length;
     await setCode("123");
+    await submit();
     expect(MockWebSocket.instances).toHaveLength(count);
-    await setCode("1234");
-    const paired = MockWebSocket.instances.at(-1)!;
-    await act(async () => paired.open());
-    expect(paired.authRequests[0]).toMatchObject({ type: "pair_request", code: "1234", remember: true });
+    expect(initial.authRequests).toHaveLength(0);
+    await setCode("123456");
+    await submit();
+    expect(initial.authRequests[0]).toMatchObject({ type: "pair_request", code: "123456", remember: true });
     expect(container.querySelector(".topbar-status")?.textContent).toContain("connected");
 
     await act(async () => root.unmount());
@@ -339,6 +342,28 @@ describe("AppController - voice and connection lifecycle", () => {
     expect(reconnected.authRequests[0]).toMatchObject({ type: "device_auth" });
     expect(reconnected.authRequests[0]).not.toHaveProperty("code");
     expect(container.querySelector(".topbar-status")?.textContent).toContain("connected");
+  });
+
+  it("keeps the pairing popup open with the rejection and reconnects on Try again", async () => {
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ autoConnect: true, rememberDevice: false }));
+    await mount();
+    const first = MockWebSocket.instances.at(-1)!;
+    await act(async () => first.open(false));
+    expect(container.querySelector<HTMLDialogElement>("dialog")?.open).toBe(true);
+    first.authError = "invalid_code";
+    await enterPairingCode();
+    expect(first.authRequests[0]).toMatchObject({ type: "pair_request", code: "123456" });
+    expect(container.querySelector(".pairing-error")?.textContent).toContain("rejected the pairing code");
+    expect(container.querySelector("dialog #pairing-code")).toBeNull();
+
+    const tryAgain = Array.from(container.querySelectorAll<HTMLButtonElement>("dialog button"))
+      .find((button) => button.textContent === "Try again")!;
+    await act(async () => tryAgain.click());
+    const retry = MockWebSocket.instances.at(-1)!;
+    expect(retry).not.toBe(first);
+    await act(async () => retry.open(false));
+    expect(container.querySelector(".pairing-error")).toBeNull();
+    expect(container.querySelector("dialog #pairing-code")).not.toBeNull();
   });
 
 });

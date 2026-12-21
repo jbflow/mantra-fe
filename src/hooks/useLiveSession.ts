@@ -7,7 +7,6 @@ import { DawSocket, type DawSessionState } from "@/domains/websocket";
 import { useLatest } from "./useLatest";
 
 type Options = {
-  pairingCode: string;
   /** The session is only created once stored preferences have been applied. */
   enabled: boolean;
   engine: SessionEngine;
@@ -15,13 +14,18 @@ type Options = {
   onFeedback: (event: FeedbackEvent) => void;
 };
 
-/** Owns the local Ableton Live connection and exposes its status and snapshot. */
-export const useLiveSession = ({
-  pairingCode, enabled, engine, report, onFeedback
-}: Options) => {
+/** A pairing prompt is open from `pairing_required` until the connection succeeds or is abandoned. */
+export type PairingPrompt = {
+  expiresIn: number;
+  /** Why the last attempt failed; the prompt stays open so the user can retry. */
+  error?: string;
+};
+
+/** Owns the local Ableton Live connection and exposes its status, snapshot and pairing prompt. */
+export const useLiveSession = ({ enabled, engine, report, onFeedback }: Options) => {
   const [status, setStatus] = useState<ConnectionStatus>("disconnected");
   const [sessionState, setSessionState] = useState<DawSessionState | null>(null);
-  const [pairingExpiresIn, setPairingExpiresIn] = useState<number | null>(null);
+  const [pairing, setPairing] = useState<PairingPrompt | null>(null);
   const sessionRef = useRef<LiveSession | null>(null);
   const onFeedbackRef = useLatest(onFeedback);
   const lastSessionError = useRef<string | undefined>(undefined);
@@ -29,10 +33,12 @@ export const useLiveSession = ({
     ...report,
     error: (message, announced) => {
       lastSessionError.current = message;
+      setPairing((current) => current && { ...current, error: message });
       report.error(message, announced);
     },
     fail: (message) => {
       lastSessionError.current = message;
+      setPairing((current) => current && { ...current, error: message });
       report.fail(message);
     },
     clearError: (message) => {
@@ -49,12 +55,11 @@ export const useLiveSession = ({
       report: sessionReport,
       onStatus: (nextStatus) => {
         setStatus(nextStatus);
-        if (nextStatus === "connected" || nextStatus === "disconnected" || nextStatus === "error") {
-          setPairingExpiresIn(null);
-        }
+        // An error keeps the prompt open so its message can be shown and retried from there.
+        if (nextStatus === "connected" || nextStatus === "disconnected") setPairing(null);
       },
       onSession: setSessionState,
-      onPairingRequired: setPairingExpiresIn,
+      onPairingRequired: (expiresIn) => setPairing({ expiresIn }),
       onFeedback: (event) => onFeedbackRef.current(event)
     });
     session.start();
@@ -66,19 +71,18 @@ export const useLiveSession = ({
     };
   }, [enabled, engine, sessionReport, onFeedbackRef]);
 
-  useEffect(() => {
-    if (/^\d{4}$/u.test(pairingCode)) {
-      void sessionRef.current?.ensureConnected(pairingCode);
-    }
-  }, [pairingCode]);
-
   const getSession = useCallback(() => sessionRef.current, []);
   return {
     status,
     sessionState,
-    pairingExpiresIn,
+    pairing,
     getSession,
-    connect: useCallback((pairingCode?: string) => sessionRef.current?.reconnect(pairingCode), []),
+    connect: useCallback(() => sessionRef.current?.reconnect(), []),
+    /** Sends the code shown in Ableton Live and clears the error from the previous attempt. */
+    submitPairingCode: useCallback((code: string) => {
+      setPairing((current) => current && { ...current, error: undefined });
+      return sessionRef.current?.ensureConnected(code);
+    }, []),
     disconnect: useCallback(() => sessionRef.current?.disconnect(), []),
     forgetDevice: useCallback(() => sessionRef.current?.forgetDevice(), [])
   };
