@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MantraEngine } from "mantra-engine";
 import ActivityFeed from "@/components/activity/ActivityFeed";
 import MidiInputPanel from "@/components/midi/MidiInputPanel";
@@ -20,6 +20,10 @@ import AppLayout from "./AppLayout";
 import PairingDialog from "./PairingDialog";
 import RemoteScriptDialog from "./RemoteScriptDialog";
 import { evaluateRemoteScript } from "@/domains/compatibility/remoteScriptVersion";
+import { getStorage } from "@/domains/shared/storage";
+
+/** Set once a compatible Remote Script has connected in this browser, so the first-visit install popup stops. */
+const REMOTE_SCRIPT_VERIFIED_KEY = "mantra.remoteScriptVerified";
 
 /** Composes the application: each hook owns one concern and AppController only wires them together. */
 export default function AppController() {
@@ -40,6 +44,20 @@ export default function AppController() {
   const scriptState = evaluateRemoteScript(live.scriptInfo);
   const [scriptDialogOpen, setScriptDialogOpen] = useState(false);
   useAnnouncements(feedback.emit, errorState, live.status);
+
+  // The install popup opens on the first visit, and again when a connected script is outdated or incompatible.
+  // The first-visit flag is only set once a compatible script connects, so the popup returns until the script works.
+  useEffect(() => {
+    if (!getStorage().getItem(REMOTE_SCRIPT_VERIFIED_KEY)) setScriptDialogOpen(true);
+  }, []);
+  useEffect(() => {
+    if (scriptState === "compatible") {
+      getStorage().setItem(REMOTE_SCRIPT_VERIFIED_KEY, "true");
+      setScriptDialogOpen(false);
+    } else if (scriptState !== "unknown") {
+      setScriptDialogOpen(true);
+    }
+  }, [scriptState, live.scriptInfo]);
 
   // MIDI triggers capture, and capture is started by the voice pipeline, which in turn depends on MIDI
   // output for workflows; the ref breaks that cycle.
@@ -76,8 +94,6 @@ export default function AppController() {
         <AppHeader
           connectionStatus={live.status}
           sessionState={live.sessionState}
-          scriptState={scriptState}
-          onInstallScript={() => setScriptDialogOpen(true)}
           onForgetDevice={() => {
             void live.forgetDevice()?.then(() =>
               report.activity("This browser no longer remembers the Ableton device key", "received")

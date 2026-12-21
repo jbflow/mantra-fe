@@ -4,20 +4,12 @@ import { compareVersions, evaluateRemoteScript, parseVersion } from "@/domains/c
 
 /** Folder inside Ableton's Remote Scripts directory that Live loads as the control surface. */
 export const SCRIPT_FOLDER = "Mantra";
-/** Temporary folders live beside `Mantra` and are removed once the install finishes. */
-const STAGING_FOLDER = "_mantra_staging";
-const BACKUP_FOLDER = "_mantra_backup";
 const VERSION_FILE = "version.py";
 
 export type ScriptPackage = typeof manifest.remoteScript.package;
 
 type WindowWithDirectoryPicker = Window & {
   showDirectoryPicker?: (options?: { id?: string; mode?: "read" | "readwrite" }) => Promise<FileSystemDirectoryHandle>;
-};
-
-/** TypeScript 5.8's DOM typings omit the async iterator on directory handles; Chromium provides it. */
-type DirectoryWithEntries = {
-  entries(): AsyncIterable<[string, FileSystemDirectoryHandle | FileSystemFileHandle]>;
 };
 
 /** Whether this browser can write into a folder the user picks (Chromium's File System Access API). */
@@ -111,17 +103,6 @@ const writeFile = async (directory: FileSystemDirectoryHandle, name: string, dat
   await writable.close();
 };
 
-const copyTree = async (source: FileSystemDirectoryHandle, target: FileSystemDirectoryHandle) => {
-  for await (const [name, handle] of (source as unknown as DirectoryWithEntries).entries()) {
-    if (handle.kind === "directory") {
-      await copyTree(handle, await target.getDirectoryHandle(name, { create: true }));
-    } else {
-      const file = await handle.getFile();
-      await writeFile(target, name, new Uint8Array(await file.arrayBuffer()));
-    }
-  }
-};
-
 const readText = async (directory: FileSystemDirectoryHandle, name: string) => {
   try {
     const file = await (await directory.getFileHandle(name)).getFile();
@@ -153,9 +134,8 @@ const assertCanInstall = (installed: string | null | undefined, pkg: ScriptPacka
 };
 
 /**
- * Installs the package into `Mantra` inside the chosen Remote Scripts folder.
- * The package is written to a staging folder and checked first. The current `Mantra` folder is copied to a
- * backup, replaced, and restored from that backup if the replacement fails.
+ * Replaces the `Mantra` folder in the chosen Remote Scripts folder with the package contents, then reads the
+ * version back to confirm the write. If a write fails partway, the folder is incomplete and a retry fixes it.
  */
 export const installRemoteScript = async (
   root: FileSystemDirectoryHandle,
@@ -164,44 +144,15 @@ export const installRemoteScript = async (
 ): Promise<void> => {
   assertCanInstall(await readInstalledVersion(root), pkg);
 
-  await removeTree(root, STAGING_FOLDER);
-  await removeTree(root, BACKUP_FOLDER);
-  try {
-    const staged = await getDirectory(root, [STAGING_FOLDER, SCRIPT_FOLDER], true);
-    for (const [path, data] of files) {
-      const segments = path.split("/");
-      const name = segments.pop() as string;
-      await writeFile(await getDirectory(staged, segments, true), name, data);
-    }
-    const stagedVersion = parseScriptVersion((await readText(staged, VERSION_FILE)) ?? "");
-    if (stagedVersion !== pkg.version) {
-      throw new Error("The staged Remote Script did not verify, so nothing was installed");
-    }
+  await removeTree(root, SCRIPT_FOLDER);
+  const folder = await root.getDirectoryHandle(SCRIPT_FOLDER, { create: true });
+  for (const [path, data] of files) {
+    const segments = path.split("/");
+    const name = segments.pop() as string;
+    await writeFile(await getDirectory(folder, segments, true), name, data);
+  }
 
-    const existing = await findDirectory(root, SCRIPT_FOLDER);
-    if (existing) await copyTree(existing, await getDirectory(root, [BACKUP_FOLDER, SCRIPT_FOLDER], true));
-    try {
-      await removeTree(root, SCRIPT_FOLDER);
-      await copyTree(staged, await root.getDirectoryHandle(SCRIPT_FOLDER, { create: true }));
-    } catch (cause) {
-      const reason = cause instanceof Error ? cause.message : String(cause);
-      try {
-        await removeTree(root, SCRIPT_FOLDER);
-        const backup = await findDirectory(root, BACKUP_FOLDER);
-        if (existing && backup) {
-          await copyTree(
-            await getDirectory(backup, [SCRIPT_FOLDER], false),
-            await root.getDirectoryHandle(SCRIPT_FOLDER, { create: true })
-          );
-        }
-        await removeTree(root, BACKUP_FOLDER);
-      } catch {
-        throw new Error(`Installing Remote Script ${pkg.version} failed and the previous version could not be restored. A copy is kept in ${BACKUP_FOLDER}.`);
-      }
-      throw new Error(`Installing Remote Script ${pkg.version} failed and the previous version was restored: ${reason}`);
-    }
-    await removeTree(root, BACKUP_FOLDER);
-  } finally {
-    await removeTree(root, STAGING_FOLDER);
+  if ((await readInstalledVersion(root)) !== pkg.version) {
+    throw new Error(`Remote Script ${pkg.version} did not verify after writing, so try the install again`);
   }
 };

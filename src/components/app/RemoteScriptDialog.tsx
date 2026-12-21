@@ -125,7 +125,7 @@ export default function RemoteScriptDialog({ open, state, reportedVersion, onClo
         <div className="script-install-actions">
           {pickerAvailable && phase.kind !== "installed" && state !== "incompatible" && (
             <button className="button button-dark" type="button" onClick={install} disabled={busy}>
-              {phase.kind === "failed" ? "Try again" : "Install Remote Script"}
+              {phase.kind === "failed" ? "Try again" : state === "unknown" ? "Install Remote Script" : "Update Remote Script"}
             </button>
           )}
           <button className="button button-secondary" type="button" onClick={close} disabled={busy}>

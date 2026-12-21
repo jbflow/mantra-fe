@@ -11,9 +11,6 @@ import type { ScriptPackage } from "@/domains/install/remoteScriptInstaller";
 
 type Entry = FakeDirectory | FakeFile;
 
-/** Lets a test make the next write to one file fail, to exercise the restore path. */
-const failNextWriteTo: { path?: string } = {};
-
 const notFound = () => new DOMException("missing", "NotFoundError");
 
 /** In-memory stand-in for the File System Access file handles the installer uses. */
@@ -29,10 +26,6 @@ class FakeFile {
   async createWritable() {
     return {
       write: async (bytes: Uint8Array) => {
-        if (this.path === failNextWriteTo.path) {
-          failNextWriteTo.path = undefined;
-          throw new Error("disk full");
-        }
         this.data = new Uint8Array(bytes);
       },
       close: async () => undefined
@@ -122,7 +115,6 @@ const buildPackage = (entries: Record<string, string>, version = VERSION) => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  failNextWriteTo.path = undefined;
 });
 
 describe("downloadPackage", () => {
@@ -152,7 +144,7 @@ describe("unpackPackage", () => {
 });
 
 describe("installRemoteScript", () => {
-  it("installs into an empty Remote Scripts folder and leaves no temporary folders behind", async () => {
+  it("installs into an empty Remote Scripts folder", async () => {
     const { bytes, pkg } = buildPackage(scriptFiles());
     const root = await createRemoteScriptsFolder();
     await installRemoteScript(asHandle(root), pkg, unpackPackage(bytes, pkg));
@@ -168,17 +160,16 @@ describe("installRemoteScript", () => {
     expect(await readInstalledVersion(asHandle(root))).toBe("0.4.1");
   });
 
-  it("restores the previous Mantra folder when replacing it fails part way", async () => {
+  it("replaces the previous Mantra folder and removes files the new version no longer ships", async () => {
     const { bytes, pkg } = buildPackage(scriptFiles());
     const root = await createRemoteScriptsFolder({
       "Mantra/version.py": "__version__ = '0.3.0'\n",
       "Mantra/old.py": "old\n"
     });
-    failNextWriteTo.path = "Mantra/__init__.py";
 
-    await expect(installRemoteScript(asHandle(root), pkg, unpackPackage(bytes, pkg)))
-      .rejects.toThrow(/previous version was restored/u);
-    expect(await readText(root, "Mantra/version.py")).toContain("0.3.0");
-    expect(filePaths(root)).toEqual(["Mantra/old.py", "Mantra/version.py"]);
+    await installRemoteScript(asHandle(root), pkg, unpackPackage(bytes, pkg));
+
+    expect(filePaths(root)).toEqual(["Mantra/Socket.py", "Mantra/__init__.py", "Mantra/version.py"]);
+    expect(await readInstalledVersion(asHandle(root))).toBe(VERSION);
   });
 });

@@ -41,3 +41,6 @@ yarn-error.log*
 next-env.d.ts
 
 .VSCodeCounter
+
+# generated at build time by scripts/fetch-remote-script.mjs
+/public/downloads/

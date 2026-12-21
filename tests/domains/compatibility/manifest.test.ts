@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import manifest from "@/domains/compatibility/compatibility.json";
@@ -27,11 +26,5 @@ describe("compatibility manifest", () => {
     const { package: pkg, protocolVersion } = manifest.remoteScript;
     expect(evaluateRemoteScript({ scriptVersion: pkg.version, protocolVersion })).toBe("compatible");
     expect(pkg.sha256).toMatch(/^[0-9a-f]{64}$/u);
-  });
-
-  it("ships the pinned Remote Script package with the matching SHA-256", () => {
-    const { url, sha256 } = manifest.remoteScript.package;
-    const bytes = readFile(`../../../public${url}`);
-    expect(createHash("sha256").update(bytes).digest("hex")).toBe(sha256);
   });
 });
