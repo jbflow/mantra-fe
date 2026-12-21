@@ -119,6 +119,17 @@ describe("feedback delivery", () => {
     ]);
   });
 
+  it("announces a failed connection in ARIA at minimal and detailed levels", () => {
+    service.configure("minimal", "aria");
+    service.emit({ type: "connection", status: "failed" });
+    vi.advanceTimersByTime(50);
+    expect(region.textContent).toBe("Ableton connection failed");
+    service.configure("detailed", "aria");
+    service.emit({ type: "connection", status: "failed" });
+    vi.advanceTimersByTime(50);
+    expect(region.textContent).toBe("Could not connect to Ableton Live");
+  });
+
   it("retains ARIA announcements for connection and application errors", () => {
     service.configure("minimal", "aria");
     service.emit({ type: "connection", status: "connected" });
