@@ -94,6 +94,15 @@ export default function AppController() {
     }
     setInstallSettled(true);
   }, [live.status, scriptState]);
+  // An unpaired browser makes no connection on load, so there is no attempt to wait for; decide the first-visit prompt now.
+  useEffect(() => {
+    if (live.rememberedDevice !== false) return;
+    if (!firstVisitPromptShown.current && !getStorage().getItem(REMOTE_SCRIPT_VERIFIED_KEY)) {
+      firstVisitPromptShown.current = true;
+      setScriptDialogOpen(true);
+    }
+    setInstallSettled(true);
+  }, [live.rememberedDevice]);
   useEffect(() => {
     if (scriptState === "compatible") {
       getStorage().setItem(REMOTE_SCRIPT_VERIFIED_KEY, "true");

@@ -31,6 +31,8 @@ export const useLiveSession = ({ enabled, engine, report, onFeedback }: Options)
   const [pairing, setPairing] = useState<PairingPrompt | null>(null);
   /** `null` until a challenge arrives; afterwards the version the Remote Script reported (undefined for pre-0.4 scripts). */
   const [scriptInfo, setScriptInfo] = useState<ScriptInfo | null>(null);
+  // Null until the pairing check finishes; false means no connection is made on load.
+  const [rememberedDevice, setRememberedDevice] = useState<boolean | null>(null);
   const sessionRef = useRef<LiveSession | null>(null);
   const onFeedbackRef = useLatest(onFeedback);
   const lastSessionError = useRef<string | undefined>(undefined);
@@ -73,7 +75,9 @@ export const useLiveSession = ({ enabled, engine, report, onFeedback }: Options)
     // Only a remembered pairing connects on load; a first visit waits for the user to press Connect.
     let active = true;
     void socket.hasRememberedDevice().then((paired) => {
-      if (active && paired) void session.ensureConnected();
+      if (!active) return;
+      setRememberedDevice(paired);
+      if (paired) void session.ensureConnected();
     });
     return () => {
       active = false;
@@ -88,6 +92,7 @@ export const useLiveSession = ({ enabled, engine, report, onFeedback }: Options)
     sessionState,
     pairing,
     scriptInfo,
+    rememberedDevice,
     getSession,
     connect: useCallback(() => sessionRef.current?.reconnect(), []),
     /** Sends the code shown in Ableton Live and clears the error from the previous attempt. */

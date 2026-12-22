@@ -494,4 +494,12 @@ describe("AppController - Live session state", () => {
     expect(installDialog().open).toBe(false);
     expect(container.querySelector(".app-tour")).not.toBeNull();
   });
+
+  it("prompts for the Remote Script on an unpaired first visit without opening a socket", async () => {
+    await mount();
+    const installDialog = container.querySelector("#script-install-title")!.closest("dialog")!;
+    expect(installDialog.open).toBe(true);
+    expect(MockWebSocket.instances).toHaveLength(0);
+    expect(container.querySelector(".app-tour")).toBeNull();
+  });
 });
