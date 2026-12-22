@@ -4,10 +4,20 @@ import type { RecognitionInput } from 'mantra-engine';
 export type RecognitionEngineId = 'web-speech' | 'whisper';
 
 export const WHISPER_MODELS = [
-  { id: 'Xenova/whisper-small.en', label: 'Small (English)' },
+  {
+    id: 'Xenova/whisper-small.en',
+    revision: 'fa16a75f5d91e83ecb6a2ccb690f14d91ef00ca4',
+    label: 'Small (English)',
+  },
 ] as const;
 
 export type WhisperModelId = (typeof WHISPER_MODELS)[number]['id'];
+
+export function whisperModelRevision(id: WhisperModelId): string {
+  const model = WHISPER_MODELS.find((entry) => entry.id === id);
+  if (!model) throw new Error(`Unknown Whisper model: ${id}`);
+  return model.revision;
+}
 
 export type RecognitionState = 'loading' | 'ready' | 'listening' | 'transcribing' | 'error';
 
