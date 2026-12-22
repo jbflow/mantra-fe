@@ -32,6 +32,9 @@ const subscribeNothing = () => () => undefined;
 /** Installs or updates the Mantra Remote Script in Ableton Live's Remote Scripts folder. */
 export default function RemoteScriptDialog({ open, state, reportedVersion, onClose }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const installRef = useRef<HTMLButtonElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const wasBusy = useRef(false);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   // Server render has no `window`, so it uses the fallback copy; the client switches to the picker after hydration.
   const pickerAvailable = useSyncExternalStore(subscribeNothing, canPickFolder, () => false);
@@ -43,6 +46,15 @@ export default function RemoteScriptDialog({ open, state, reportedVersion, onClo
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
   }, [open]);
+
+  // The install button is disabled while working and removed once installed, which would drop focus.
+  useEffect(() => {
+    if (wasBusy.current && !busy) {
+      if (phase.kind === "installed") closeRef.current?.focus();
+      else (installRef.current ?? closeRef.current)?.focus();
+    }
+    wasBusy.current = busy;
+  }, [phase.kind, busy]);
 
   const install = () => {
     // The picker must open synchronously from this click, so it is called before any await.
@@ -128,11 +140,11 @@ export default function RemoteScriptDialog({ open, state, reportedVersion, onClo
 
         <div className="script-install-actions">
           {pickerAvailable && phase.kind !== "installed" && state !== "incompatible" && (
-            <button className="button button-dark" type="button" onClick={install} disabled={busy}>
+            <button ref={installRef} className="button button-dark" type="button" onClick={install} disabled={busy}>
               {phase.kind === "failed" ? "Try again" : state === "unknown" ? "Install Remote Script" : "Update Remote Script"}
             </button>
           )}
-          <button className="button button-secondary" type="button" onClick={close} disabled={busy}>
+          <button ref={closeRef} className="button button-secondary" type="button" onClick={close} disabled={busy}>
             {phase.kind === "installed" ? "Done" : "Close"}
           </button>
         </div>

@@ -1,28 +1,51 @@
+import { useEffect, useRef, useState } from "react";
 import type { ConnectionStatus } from "@/domains/session/types";
 import type { DawSessionState } from "@/domains/websocket";
 
 type Props = {
   connectionStatus: ConnectionStatus;
+  /** Off unless the user has chosen ARIA feedback, so connection changes stay silent when feedback is disabled. */
+  announceConnection: boolean;
   sessionState: DawSessionState | null;
   onForgetDevice: () => void;
   onConnect: () => void;
   onDisconnect: () => void;
 };
 
+const CONNECTION_ANNOUNCEMENTS: Record<ConnectionStatus, string> = {
+  disconnected: "Disconnected from Ableton",
+  connecting: "Connecting to Ableton",
+  connected: "Connected to Ableton",
+  error: "Ableton connection failed"
+};
+
 export default function AppHeader({
-  connectionStatus, sessionState, onForgetDevice, onConnect, onDisconnect
+  connectionStatus, announceConnection, sessionState, onForgetDevice, onConnect, onDisconnect
 }: Props) {
+  const [announcement, setAnnouncement] = useState("");
+  const previousStatus = useRef(connectionStatus);
+
+  useEffect(() => {
+    const changed = previousStatus.current !== connectionStatus;
+    previousStatus.current = connectionStatus;
+    if (!announceConnection) setAnnouncement("");
+    else if (changed) setAnnouncement(CONNECTION_ANNOUNCEMENTS[connectionStatus]);
+  }, [connectionStatus, announceConnection]);
+
   return (
     <header className="topbar">
-      <a className="brand-lockup" href="#main" aria-label="Mantra FE home">
-        <span className="brand-mark" aria-hidden="true">M</span>
-        <span className="brand-name">mantra<span>fe</span></span>
-      </a>
+      <h1>
+        <a className="brand-lockup" href="#main" aria-label="Mantra FE home">
+          <span className="brand-mark" aria-hidden="true">M</span>
+          <span className="brand-name">mantra<span>fe</span></span>
+        </a>
+      </h1>
       <div className="topbar-status">
         <span className={`status-dot status-${connectionStatus}`} aria-hidden="true" />
         <span>ABLETON</span>
         <strong>{connectionStatus}</strong>
       </div>
+      <div className="visually-hidden" role="status" aria-live="polite">{announcement}</div>
       {sessionState && (
         <div className="topbar-status session-status">
           <span>SESSION</span>
