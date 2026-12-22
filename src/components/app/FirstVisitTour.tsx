@@ -12,6 +12,10 @@ const STEPS = [
     body: "If Mantra asks you to install the Remote Script, do that first. Then start it in Ableton Live and press Connect in the header. Forget removes the saved device."
   },
   {
+    title: "Pair with Live",
+    body: "The first time, Live shows a six-digit pairing code in its status bar. Enter it in Mantra once. After that, this browser remembers Live and reconnects on its own while Live is open."
+  },
+  {
     title: "Give a command",
     body: "The left panel handles voice. Use Speak, the wake word, or the typed command box. Speech and feedback settings are below."
   },
