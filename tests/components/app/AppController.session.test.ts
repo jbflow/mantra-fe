@@ -63,7 +63,7 @@ vi.mock("@/domains/speech/TtsService", () => ({
 describe("AppController - Live session state", () => {
   let container: HTMLDivElement;
   let root: Root;
-  const { mount, say, typeCommand } =
+  const { mount, connect, say, typeCommand, enterPairingCode } =
     createAppControllerHarness(() => container, () => root);
 
   beforeEach(() => {
@@ -269,6 +269,7 @@ describe("AppController - Live session state", () => {
     await act(async () => speech.final?.({ provider: "web-speech", segments: [{ transcript: "play" }] }));
     const socket = MockWebSocket.instances.at(-1)!;
     await act(async () => socket.open(false));
+    await enterPairingCode();
     expect(socket.send).not.toHaveBeenCalled();
     expect(container.querySelector('.error-banner')?.textContent).toContain("fresh Ableton session snapshot");
     await typeCommand("stop");
@@ -473,5 +474,32 @@ describe("AppController - Live session state", () => {
     const sent = socket!.send.mock.calls.length;
     await typeCommand("solo it");
     expect(socket!.send).toHaveBeenCalledTimes(sent);
+  });
+
+  it("opens the first-visit tour only after the install prompt has been closed", async () => {
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ rememberDevice: false }));
+    await mount();
+    await connect();
+    const socket = MockWebSocket.instances.at(-1)!;
+    await act(async () => socket.open(false));
+    socket.authError = "invalid_code";
+    await enterPairingCode();
+
+    const installDialog = () => container.querySelector("#script-install-title")!.closest("dialog")!;
+    expect(installDialog().open).toBe(true);
+    expect(container.querySelector(".app-tour")).toBeNull();
+
+    const close = Array.from(installDialog().querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Close")!;
+    await act(async () => close.click());
+    expect(installDialog().open).toBe(false);
+    expect(container.querySelector(".app-tour")).not.toBeNull();
+  });
+
+  it("prompts for the Remote Script on an unpaired first visit without opening a socket", async () => {
+    await mount();
+    const installDialog = container.querySelector("#script-install-title")!.closest("dialog")!;
+    expect(installDialog.open).toBe(true);
+    expect(MockWebSocket.instances).toHaveLength(0);
+    expect(container.querySelector(".app-tour")).toBeNull();
   });
 });

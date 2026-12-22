@@ -98,7 +98,7 @@ describe("AppController - feedback and accessibility", () => {
   });
 
   it("speaks the error message when a result fails", async () => {
-    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ feedbackDelivery: "web-speech" }));
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ feedbackDelivery: "web-speech", feedbackLevel: "minimal" }));
     await mount();
     const socket = await say("mute bass");
     await act(async () => {
@@ -129,7 +129,7 @@ describe("AppController - feedback and accessibility", () => {
     await mount();
     const level = container.querySelector<HTMLSelectElement>("#feedback-level")!;
     const delivery = container.querySelector<HTMLSelectElement>("#feedback-delivery")!;
-    expect(level.value).toBe("minimal");
+    expect(level.value).toBe("none");
     expect(delivery.value).toBe("off");
     await act(async () => {
       level.value = "detailed";
@@ -186,6 +186,7 @@ describe("AppController - feedback and accessibility", () => {
   });
 
   it("announces results and errors through ARIA without browser speech or duplicate live regions", async () => {
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ feedbackLevel: "minimal" }));
     await mount();
     const socket = await say("play");
     const delivery = container.querySelector<HTMLSelectElement>("#feedback-delivery")!;
@@ -199,10 +200,10 @@ describe("AppController - feedback and accessibility", () => {
       socket!.receive({ type: "result", id: "one", status: "error", details: { message: "Live rejected it" } });
       await new Promise((resolve) => setTimeout(resolve, 70));
     });
-    const region = container.querySelector(".visually-hidden[role=status]")!;
+    const region = container.querySelector("[aria-atomic=true]")!;
     expect(region.textContent).toBe("Live rejected it");
     expect(tts.speak).not.toHaveBeenCalled();
-    expect(container.querySelector(".error-banner")?.getAttribute("role")).toBe("group");
+    expect(container.querySelector(".error-banner")?.getAttribute("role")).toBe("alert");
     expect(container.querySelector(".topbar-status")?.hasAttribute("aria-live")).toBe(false);
     expect(container.querySelector(".activity-list")?.hasAttribute("aria-live")).toBe(false);
   });
@@ -219,7 +220,7 @@ describe("AppController - feedback and accessibility", () => {
     await act(async () => socket!.receive({ type: "error", code: "BAD_REQUEST", message: "Rejected" }));
     expect(container.querySelector(".error-banner")?.textContent).toContain("Rejected");
     expect(tts.speak).not.toHaveBeenCalled();
-    expect(container.querySelector(".visually-hidden[role=status]")?.textContent).toBe("");
+    expect(container.querySelector("[aria-atomic=true]")?.textContent).toBe("");
   });
 
   it("does not speak repeated application errors", async () => {

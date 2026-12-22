@@ -132,4 +132,48 @@ describe('WorkflowBuilder', () => {
     
     expect(onUpdateWorkflow).toHaveBeenCalledWith('workflow-1', { trigger: 'new trigger' });
   });
+
+  describe('focus management', () => {
+    const twoActionWorkflow: Workflow = {
+      id: 'workflow-1',
+      trigger: 'play the track',
+      enabled: true,
+      actions: [
+        { id: 'action-1', type: 'text', text: 'play' },
+        { id: 'action-2', type: 'text', text: 'stop' },
+      ],
+    };
+    const focused = () => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.id;
+
+    it('moves focus to the trigger field after creating a workflow', async () => {
+      await render(defaultProps);
+      await click(container.querySelector('.workflow-panel-heading .button-primary')!);
+      const created: Workflow = { id: 'workflow-2', trigger: '', enabled: true, actions: [] };
+      await render({ ...defaultProps, workflows: [...mockWorkflows, created], selectedWorkflowId: 'workflow-2' });
+      expect(document.activeElement?.id).toBe('workflow-trigger');
+    });
+
+    it('moves focus to the selected workflow after deleting the current one', async () => {
+      const other: Workflow = { id: 'workflow-2', trigger: 'next', enabled: true, actions: [] };
+      await render({ ...defaultProps, workflows: [mockWorkflows[0], other] });
+      await click([...container.querySelectorAll('button')].find((b) => b.textContent === 'Delete')!);
+      await render({ ...defaultProps, workflows: [other], selectedWorkflowId: 'workflow-2' });
+      expect(document.activeElement?.classList.contains('workflow-list-item')).toBe(true);
+    });
+
+    it('keeps focus on the moved action when it reaches the top', async () => {
+      await render({ ...defaultProps, workflows: [twoActionWorkflow] });
+      await click(container.querySelector('[aria-label="Move action 2 up"]')!);
+      const reordered: Workflow = { ...twoActionWorkflow, actions: [twoActionWorkflow.actions[1], twoActionWorkflow.actions[0]] };
+      await render({ ...defaultProps, workflows: [reordered] });
+      expect(focused()).toBe('Move action 1 down');
+    });
+
+    it('moves focus to the row that takes the deleted action\'s place', async () => {
+      await render({ ...defaultProps, workflows: [twoActionWorkflow] });
+      await click(container.querySelector('[aria-label="Delete action 1"]')!);
+      await render({ ...defaultProps, workflows: [{ ...twoActionWorkflow, actions: [twoActionWorkflow.actions[1]] }] });
+      expect(focused()).toBe('Delete action 1');
+    });
+  });
 });

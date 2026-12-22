@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import type { RecognitionInput } from "mantra-engine";
-import { IndexedDbDeviceCredentialStore, type DeviceCredential } from "@/domains/websocket/DeviceCredentials";
+import { createDeviceCredential, IndexedDbDeviceCredentialStore, type DeviceCredential } from "@/domains/websocket/DeviceCredentials";
 
 /**
  * Shared fakes for `AppController`'s speech/TTS dependencies and the Ableton WebSocket, used by
@@ -37,8 +37,14 @@ export const emptyState = {
   is_playing: false, record_mode: false, loop: false,
 };
 
-const PAIRING_CODE = "1234";
+export const PAIRING_CODE = "123456";
 const SERVER_NONCE = "11".repeat(32);
+
+// jsdom does not implement the native dialog methods that PairingDialog relies on.
+if (!HTMLDialogElement.prototype.showModal) {
+  HTMLDialogElement.prototype.showModal = function showModal() { this.open = true; };
+  HTMLDialogElement.prototype.close = function close() { this.open = false; };
+}
 
 export class MockWebSocket {
   static OPEN = 1;
@@ -48,6 +54,8 @@ export class MockWebSocket {
   private authentication?: Promise<void>;
   private snapshotOnAuth = false;
   authRequests: Array<Record<string, unknown>> = [];
+  /** When set, answers pair/device auth with this `auth_error` code instead of `auth_ok`. */
+  authError?: string;
   send = vi.fn((raw: string) => {
     const message = JSON.parse(raw) as Record<string, unknown>;
     if (message.type === "pairing_start") {
@@ -60,6 +68,10 @@ export class MockWebSocket {
     }
     if (message.type !== "pair_request" && message.type !== "device_auth") return;
     this.authRequests.push(message);
+    if (this.authError) {
+      this.authentication = Promise.resolve().then(() => this.receive({ type: "auth_error", version: 2, code: this.authError }));
+      return;
+    }
     this.authentication = Promise.resolve().then(async () => {
       this.send.mockClear();
       await this.receive({ type: "auth_ok", version: 2 });
@@ -141,12 +153,19 @@ export class MockWebSocket {
   }
 }
 
+let storedCredential: DeviceCredential | undefined;
+
+/** Marks this browser as already paired, so the next mount connects on load. */
+export async function rememberPairedDevice() {
+  storedCredential = await createDeviceCredential();
+}
+
 /** Clears accumulated mock state between tests; call from each file's own `beforeEach`. */
 export function resetAppControllerMocks() {
-  let credential: DeviceCredential | undefined;
-  vi.spyOn(IndexedDbDeviceCredentialStore.prototype, "load").mockImplementation(async () => credential);
-  vi.spyOn(IndexedDbDeviceCredentialStore.prototype, "save").mockImplementation(async (value) => { credential = value; });
-  vi.spyOn(IndexedDbDeviceCredentialStore.prototype, "clear").mockImplementation(async () => { credential = undefined; });
+  storedCredential = undefined;
+  vi.spyOn(IndexedDbDeviceCredentialStore.prototype, "load").mockImplementation(async () => storedCredential);
+  vi.spyOn(IndexedDbDeviceCredentialStore.prototype, "save").mockImplementation(async (value) => { storedCredential = value; });
+  vi.spyOn(IndexedDbDeviceCredentialStore.prototype, "clear").mockImplementation(async () => { storedCredential = undefined; });
   const storage = window.localStorage;
   const setItem = storage.setItem.bind(storage);
   storage.setItem = (key: string, value: string) => {

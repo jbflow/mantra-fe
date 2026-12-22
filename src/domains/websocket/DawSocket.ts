@@ -16,13 +16,19 @@ type Events = {
   connected: undefined;
   disconnected: { code: number; reason: string };
   pairingRequired: { expiresIn: number };
+  /** Versions reported by the Remote Script in its challenge. Older scripts omit `scriptVersion`. */
+  scriptInfo: { scriptVersion?: string; protocolVersion?: number };
   message: DawMessage;
   error: Error;
 };
 
 const AUTH_VERSION = 2;
 const AUTH_TIMEOUT_MS = 5_000;
+// Each sweep tries every port in the range once, so this is how many full passes happen before giving up.
+const CONNECT_SWEEPS = 3;
 const HEX_64 = /^[0-9a-f]{64}$/;
+/** Matches the six-digit code Ableton Live shows for pairing. */
+export const PAIRING_CODE_PATTERN = /^\d{6}$/u;
 
 /**
  * DawSocket manages a resilient WebSocket connection that automatically rotates ports
@@ -34,6 +40,8 @@ export class DawSocket {
   private emitter = new TinyEmitter<Events>();
   private retryTimer?: ReturnType<typeof setTimeout>;
   private stopped = true;
+  // Failed attempts since the last successful connection or manual connect; capped so a missing Live stops retrying.
+  private failedAttempts = 0;
   private authenticated = false;
   private authenticationRequestSent = false;
   private awaitingPairingCode = false;
@@ -84,7 +92,7 @@ export class DawSocket {
       });
     }
     if (this.awaitingPairingCode && this.ws?.readyState === WebSocket.OPEN) {
-      if (/^\d{4}$/u.test(this.pairingCode)) {
+      if (PAIRING_CODE_PATTERN.test(this.pairingCode)) {
         const ws = this.ws;
         void this.sendPairingRequest(ws, this.pairingCode).catch((cause) => {
           this.failAuthentication(
@@ -95,9 +103,19 @@ export class DawSocket {
         });
       }
     } else if (!this.ws && this.retryTimer === undefined) {
+      this.failedAttempts = 0;
       this.open();
     }
     return this.connectionPromise;
+  }
+
+  /** Whether this browser holds a remembered Live pairing, so a connection can be made without a code. */
+  async hasRememberedDevice(): Promise<boolean> {
+    try {
+      return (await this.credentialStore.load()) !== undefined;
+    } catch {
+      return false;
+    }
   }
 
   /** Stop reconnecting and close the current connection. */
@@ -233,7 +251,8 @@ export class DawSocket {
       this.rejectPendingRevocation(new Error("Connection closed before device revocation was confirmed"));
       if (!this.stopped) {
         this.emitter.emit("disconnected", { code: e.code, reason: e.reason });
-        this.rotatePortAndRetry(!wasAuthenticated);
+        if (wasAuthenticated) this.retryAfterDrop();
+        else this.rotatePortAndRetry();
       }
     };
   }
@@ -256,6 +275,10 @@ export class DawSocket {
       ) {
         throw new Error("Invalid Ableton Live authentication challenge");
       }
+      this.emitter.emit("scriptInfo", {
+        scriptVersion: typeof message.script_version === "string" ? message.script_version : undefined,
+        protocolVersion: typeof message.protocol_version === "number" ? message.protocol_version : undefined
+      });
       let credential: DeviceCredential | undefined;
       try {
         credential = await this.credentialStore.load();
@@ -297,7 +320,7 @@ export class DawSocket {
       ), Math.ceil(message.expires_in * 1_000));
       this.emitter.emit("pairingRequired", { expiresIn: message.expires_in });
       const code = this.pairingCode.trim();
-      if (/^\d{4}$/u.test(code)) await this.sendPairingRequest(ws, code);
+      if (PAIRING_CODE_PATTERN.test(code)) await this.sendPairingRequest(ws, code);
       return;
     }
     if (message.type === "auth_error" && !this.authenticated) {
@@ -326,6 +349,7 @@ export class DawSocket {
       this.authenticated = true;
       this.awaitingPairingCode = false;
       this.authenticationRequestSent = false;
+      this.failedAttempts = 0;
       this.clearAuthTimer();
       this.emitter.emit("connected", undefined);
       this.pendingConnection?.resolve();
@@ -341,7 +365,7 @@ export class DawSocket {
       this.ws !== ws
       || !this.awaitingPairingCode
       || this.authenticationRequestSent
-      || !/^\d{4}$/u.test(code)
+      || !PAIRING_CODE_PATTERN.test(code)
     ) return;
     this.authenticationRequestSent = true;
     if (this.rememberDevice) {
@@ -373,6 +397,8 @@ export class DawSocket {
     this.authenticationRequestSent = false;
     this.awaitingPairingCode = false;
     this.pendingCredential = undefined;
+    // A failed attempt must not replay its code on the next connection; the user enters a fresh one.
+    this.pairingCode = "";
     this.clearAuthTimer();
     this.emitter.emit("error", error);
     this.rejectPendingConnection(error);
@@ -387,15 +413,35 @@ export class DawSocket {
   }
 
   /**
-   * Rotate to the next port and schedule a reconnect after `retryMs`.
+   * Count a failed attempt, then try the next port, or stop once the sweeps are used up.
+   * Ports within one sweep are tried back to back; only the pause between sweeps waits `retryMs`.
    */
-  private rotatePortAndRetry(rotate = true) {
+  private rotatePortAndRetry() {
     if (this.stopped || this.retryTimer !== undefined) return;
-    if (rotate) this.port = this.port < this.endPort ? this.port + 1 : this.startPort;
+    this.failedAttempts += 1;
+    if (this.failedAttempts >= CONNECT_SWEEPS * (this.endPort - this.startPort + 1)) {
+      this.stopped = true;
+      const error = new Error("Could not reach Ableton Live. Open Live with the Mantra Remote Script enabled, then connect again.");
+      this.emitter.emit("error", error);
+      this.rejectPendingConnection(error);
+      return;
+    }
+    this.port = this.port < this.endPort ? this.port + 1 : this.startPort;
+    this.scheduleAttempt(this.port === this.startPort ? this.retryMs : 0);
+  }
+
+  /** After a dropped connection, retry the same port once, then start a fresh set of sweeps. */
+  private retryAfterDrop() {
+    if (this.stopped || this.retryTimer !== undefined) return;
+    this.failedAttempts = 0;
+    this.scheduleAttempt(this.retryMs);
+  }
+
+  private scheduleAttempt(delay: number) {
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
       this.open();
-    }, this.retryMs);
+    }, delay);
   }
 
   private rejectPendingConnection(error: Error) {

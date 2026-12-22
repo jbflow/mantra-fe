@@ -22,9 +22,8 @@ export default function FeedbackSettings({
         value={feedbackDelivery}
         options={FEEDBACK_DELIVERY_OPTIONS}
         onChange={onFeedbackDeliveryChange}
-        describedBy="feedback-delivery-help"
+        tip="Off disables both. ARIA uses your screen reader; it may not speak when the browser is in the background. Web Speech uses the browser's built-in voice."
       />
-      <p id="feedback-delivery-help" className="quiet-copy">Off disables both. ARIA uses your screen reader; it may not speak when the browser is in the background. Web Speech uses the browser&apos;s built-in voice.</p>
       {feedbackDelivery === "web-speech" && !speechOutputSupported && (
         <p className="quiet-copy">The browser&apos;s voice is unavailable. Choose a screen reader or another browser for feedback.</p>
       )}

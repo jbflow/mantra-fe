@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { MantraEngine } from "mantra-engine";
 import ActivityFeed from "@/components/activity/ActivityFeed";
 import MidiInputPanel from "@/components/midi/MidiInputPanel";
@@ -17,11 +17,22 @@ import { useVoice } from "@/hooks/useVoice";
 import { useWorkflows } from "@/hooks/useWorkflows";
 import AppHeader from "./AppHeader";
 import AppLayout from "./AppLayout";
+import BrowserNotice from "./BrowserNotice";
+import FirstVisitTour from "./FirstVisitTour";
+import PhoneInstallNotice from "./PhoneInstallNotice";
+import PairingDialog from "./PairingDialog";
+import RemoteScriptDialog from "./RemoteScriptDialog";
+import { evaluateRemoteScript, isNewerThanRange, type RemoteScriptState } from "@/domains/compatibility/remoteScriptVersion";
+import { isPhone, readPhoneSignals } from "@/domains/device/phone";
+import { getStorage } from "@/domains/shared/storage";
+import { markTourSeen, shouldShowTour } from "@/domains/tour/tourState";
+
+/** Set once a compatible Remote Script has connected in this browser, so the first-visit install popup stops. */
+const REMOTE_SCRIPT_VERIFIED_KEY = "mantra.remoteScriptVerified";
 
 /** Composes the application: each hook owns one concern and AppController only wires them together. */
 export default function AppController() {
   const [engine] = useState(() => new MantraEngine());
-  const [pairingCode, setPairingCode] = useState("");
   const { preferences, hydrated, update } = usePreferences();
   const { report, errorState, error, activity } = useReport();
   const workflows = useWorkflows();
@@ -30,13 +41,78 @@ export default function AppController() {
   const resumeRecognition = useCallback(() => voiceFeedbackRef.current?.resume(), []);
   const feedback = useFeedback(preferences.feedbackLevel, preferences.feedbackDelivery, pauseRecognition, resumeRecognition);
   const live = useLiveSession({
-    pairingCode,
     enabled: hydrated,
     engine,
     report,
     onFeedback: feedback.emit
   });
-  useAnnouncements(feedback.emit, errorState, live.status);
+  const evaluatedScriptState = evaluateRemoteScript(live.scriptInfo);
+  // An older, unreadable or other-protocol script is offered the pinned install, so it is treated as `outdated`.
+  // A script newer than the range would need a downgrade, which the installer refuses, so it stays `incompatible`.
+  const scriptState: RemoteScriptState = evaluatedScriptState === "incompatible" && !isNewerThanRange(live.scriptInfo)
+    ? "outdated"
+    : evaluatedScriptState;
+  const [scriptDialogOpen, setScriptDialogOpen] = useState(false);
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    setPhone(isPhone(readPhoneSignals()));
+  }, []);
+  const [tourDue, setTourDue] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
+  // Set once the first connection attempt has ended, or an install prompt has been decided.
+  const [installSettled, setInstallSettled] = useState(false);
+  // A phone's install notice cannot be dismissed, so it does not hold the tour back.
+  const installDialogBlocking = scriptDialogOpen && !phone;
+  useEffect(() => {
+    setTourDue(shouldShowTour());
+  }, []);
+  const closeTour = useCallback(() => {
+    markTourSeen();
+    setTourDue(false);
+    setTourOpen(false);
+  }, []);
+  useEffect(() => {
+    if (tourDue && installSettled && !installDialogBlocking) setTourOpen(true);
+  }, [tourDue, installSettled, installDialogBlocking]);
+  useAnnouncements(feedback.emit, errorState);
+
+  // The install popup opens in two cases only:
+  // - first visit, when the first connection attempt fails and no script has reported in;
+  // - the frontend needs a newer script than the one Live is running (`outdated`, which includes older or unreadable scripts).
+  // A script newer than the range is not prompted for, because the fix is updating Mantra rather than the script.
+  // The first-visit flag is only set once a compatible script connects, so the first-visit prompt returns until it works.
+  const firstVisitPromptShown = useRef(false);
+  const connectionAttempted = useRef(false);
+  useEffect(() => {
+    // The session starts as `disconnected` before auto-connect begins, so only a status after an attempt counts.
+    if (live.status === "connecting" || live.status === "connected") connectionAttempted.current = true;
+    if (!connectionAttempted.current) return;
+    if (live.status !== "error" && live.status !== "disconnected") return;
+    if (!firstVisitPromptShown.current && !getStorage().getItem(REMOTE_SCRIPT_VERIFIED_KEY) && scriptState === "unknown") {
+      firstVisitPromptShown.current = true;
+      setScriptDialogOpen(true);
+    }
+    setInstallSettled(true);
+  }, [live.status, scriptState]);
+  // An unpaired browser makes no connection on load, so there is no attempt to wait for; decide the first-visit prompt now.
+  useEffect(() => {
+    if (live.rememberedDevice !== false) return;
+    if (!firstVisitPromptShown.current && !getStorage().getItem(REMOTE_SCRIPT_VERIFIED_KEY)) {
+      firstVisitPromptShown.current = true;
+      setScriptDialogOpen(true);
+    }
+    setInstallSettled(true);
+  }, [live.rememberedDevice]);
+  useEffect(() => {
+    if (scriptState === "compatible") {
+      getStorage().setItem(REMOTE_SCRIPT_VERIFIED_KEY, "true");
+      setScriptDialogOpen(false);
+      setInstallSettled(true);
+    } else if (scriptState === "outdated") {
+      setScriptDialogOpen(true);
+      setInstallSettled(true);
+    }
+  }, [scriptState]);
 
   // MIDI triggers capture, and capture is started by the voice pipeline, which in turn depends on MIDI
   // output for workflows; the ref breaks that cycle.
@@ -72,21 +148,39 @@ export default function AppController() {
       header={
         <AppHeader
           connectionStatus={live.status}
+          announceConnection={preferences.feedbackLevel !== "none" && preferences.feedbackDelivery === "aria"}
           sessionState={live.sessionState}
-          pairingCode={pairingCode}
-          pairingExpiresIn={live.pairingExpiresIn}
-          onPairingCodeChange={setPairingCode}
           onForgetDevice={() => {
             void live.forgetDevice()?.then(() =>
-              report.activity("This browser no longer remembers the Ableton device key", "received")
+              report.activity("Ableton device forgotten", "received")
             ).catch((cause: unknown) =>
               report.fail(cause instanceof Error ? cause.message : "Unable to forget this device")
             );
           }}
-          onConnect={() => void live.connect(pairingCode)}
+          onConnect={() => void live.connect()}
           onDisconnect={live.disconnect}
+          onShowTour={() => setTourOpen(true)}
         />
       }
+      browserNotice={<BrowserNotice />}
+      pairingDialog={
+        <PairingDialog
+          pairing={live.pairing}
+          onSubmit={(code) => void live.submitPairingCode(code)}
+          onRetry={() => void live.connect()}
+          onCancel={live.disconnect}
+        />
+      }
+      installDialog={phone
+        ? scriptDialogOpen && <PhoneInstallNotice />
+        : (
+          <RemoteScriptDialog
+            open={scriptDialogOpen}
+            state={scriptState}
+            reportedVersion={live.scriptInfo?.scriptVersion}
+            onClose={() => setScriptDialogOpen(false)}
+          />
+        )}
       voicePanel={
         <VoiceControlPanel
           wakePhrase={preferences.wakePhrase}
@@ -153,6 +247,7 @@ export default function AppController() {
       }
       activityFeed={<ActivityFeed activity={activity} />}
       feedbackRegion={<div ref={feedback.regionRef} className="visually-hidden" role="status" aria-live="polite" aria-atomic="true" />}
+      tour={<FirstVisitTour open={tourOpen} onClose={closeTour} />}
     />
   );
 }

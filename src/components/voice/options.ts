@@ -4,9 +4,9 @@ import type { FeedbackDelivery, FeedbackLevel } from "@/domains/speech/FeedbackS
 import type { WakePhrase } from "@/domains/preferences";
 
 export const WAKE_PHRASE_OPTIONS: SelectOption<WakePhrase>[] = [
-  { value: "bumblebee", label: "Bumblebee" },
+  { value: "jarvis", label: "Jarvis" },
   { value: "computer", label: "Computer" },
-  { value: "jarvis", label: "Jarvis" }
+  { value: "bumblebee", label: "Bumblebee" }
 ];
 
 export const LANGUAGE_OPTIONS: SelectOption<string>[] = [
@@ -18,10 +18,13 @@ export const LANGUAGE_OPTIONS: SelectOption<string>[] = [
 
 export const ENGINE_OPTIONS: SelectOption<RecognitionEngineId>[] = [
   { value: "web-speech", label: "Browser (Web Speech API)" },
-  { value: "whisper", label: "Local Whisper (on this device)" }
+  { value: "whisper", label: "Local Whisper" }
 ];
 
-export const WHISPER_MODEL_OPTIONS = WHISPER_MODELS.map((model) => ({ value: model.id, label: model.label }));
+export const WHISPER_MODEL_OPTIONS = WHISPER_MODELS.map((model) => ({
+  value: model.id,
+  label: `${model.label} · ${model.download} download · ${model.hardware}`
+}));
 
 export const FEEDBACK_LEVEL_OPTIONS: SelectOption<FeedbackLevel>[] = [
   { value: "none", label: "None" },
@@ -31,6 +34,6 @@ export const FEEDBACK_LEVEL_OPTIONS: SelectOption<FeedbackLevel>[] = [
 
 export const FEEDBACK_DELIVERY_OPTIONS: SelectOption<FeedbackDelivery>[] = [
   { value: "off", label: "Off" },
-  { value: "aria", label: "ARIA only (screen reader)" },
-  { value: "web-speech", label: "Web Speech only (browser voice)" }
+  { value: "aria", label: "ARIA (screen reader)" },
+  { value: "web-speech", label: "Web Speech (browser voice)" }
 ];

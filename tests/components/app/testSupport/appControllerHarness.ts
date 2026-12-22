@@ -3,7 +3,7 @@ import type { Root } from "react-dom/client";
 import { expect } from "vitest";
 import type { Workflow, WorkflowAction } from "@/domains/workflows";
 import AppController from "@/components/app/AppController";
-import { emptyState, MockWebSocket, speech } from "./appControllerMocks";
+import { emptyState, MockWebSocket, PAIRING_CODE, speech } from "./appControllerMocks";
 
 /**
  * Interaction helpers shared by every `AppController.*.test.ts` file. Reads `container`/`root`
@@ -13,16 +13,32 @@ import { emptyState, MockWebSocket, speech } from "./appControllerMocks";
 export const createAppControllerHarness = (getContainer: () => HTMLDivElement, getRoot: () => Root) => {
   const mount = async () => {
     await act(async () => getRoot().render(createElement(AppController)));
-    await enterPairingCode();
   };
 
+  /** Submits the six-digit code through the pairing popup once the socket has asked for it. */
   const enterPairingCode = async () => {
-    const pairing = getContainer().querySelector<HTMLInputElement>("#pairing-code");
-    if (!pairing || pairing.value) return;
+    const pairing = getContainer().querySelector<HTMLInputElement>("dialog #pairing-code");
+    if (!pairing) return;
     await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(pairing, "1234");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(pairing, PAIRING_CODE);
       pairing.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    await act(async () => pairing.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+  };
+
+  /** First visits no longer connect on load, so press the header Connect button when no socket exists yet. */
+  const connectIfNeeded = async () => {
+    if (MockWebSocket.instances.length > 0) return;
+    const connect = Array.from(getContainer().querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Connect");
+    if (connect) await act(async () => connect.click());
+  };
+
+  /** Opens the socket and pairs it if the popup is asking, so commands reach an authenticated connection. */
+  const connectAndPair = async () => {
+    await connectIfNeeded();
+    const socket = MockWebSocket.instances.at(-1);
+    if (socket?.readyState === 0) await act(async () => socket.open());
+    await enterPairingCode();
   };
 
   const toggle = async (label: string) => {
@@ -33,7 +49,7 @@ export const createAppControllerHarness = (getContainer: () => HTMLDivElement, g
   };
 
   const say = async (text: string) => {
-    await enterPairingCode();
+    await connectAndPair();
     await act(async () => speech.final?.({ provider: "web-speech", segments: [{ transcript: text }] }));
     const socket = MockWebSocket.instances.at(-1);
     if (socket?.readyState === 0) await act(async () => socket.open());
@@ -41,7 +57,7 @@ export const createAppControllerHarness = (getContainer: () => HTMLDivElement, g
   };
 
   const typeCommand = async (text: string) => {
-    await enterPairingCode();
+    await connectAndPair();
     const input = getContainer().querySelector<HTMLInputElement>("#typed-command")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, text);
@@ -77,5 +93,5 @@ export const createAppControllerHarness = (getContainer: () => HTMLDivElement, g
     });
   };
 
-  return { mount, toggle, say, typeCommand, saveWorkflow, workflowEnvelope, completeStep };
+  return { mount, connect: connectIfNeeded, toggle, say, typeCommand, enterPairingCode, saveWorkflow, workflowEnvelope, completeStep };
 };

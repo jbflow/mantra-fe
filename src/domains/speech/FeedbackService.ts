@@ -8,7 +8,7 @@ export type FeedbackDelivery = "off" | "aria" | "web-speech";
 export type FeedbackEvent =
   | { type: "result"; intent?: Intent; status: "ok" | "error"; details: unknown }
   | { type: "error"; message: string }
-  | { type: "connection"; status: "connected" | "disconnected" | "reconnecting" };
+  | { type: "connection"; status: "connected" | "disconnected" | "reconnecting" | "failed" };
 
 /**
  * Only a result tied to a recognised engine command counts as "engine command feedback" eligible
@@ -43,8 +43,8 @@ export class FeedbackService {
     } else if (event.type === "error") {
       text = event.message;
     } else {
-      const short = { connected: "Ableton connected", disconnected: "Ableton disconnected", reconnecting: "Ableton disconnected; reconnecting" };
-      const detailed = { connected: "Connected to Ableton Live and session synchronized", disconnected: "Disconnected from Ableton Live", reconnecting: "Connection to Ableton Live lost; reconnecting" };
+      const short = { connected: "Ableton connected", disconnected: "Ableton disconnected", reconnecting: "Ableton disconnected; reconnecting", failed: "Ableton connection failed" };
+      const detailed = { connected: "Connected to Ableton Live and session synchronized", disconnected: "Disconnected from Ableton Live", reconnecting: "Connection to Ableton Live lost; reconnecting", failed: "Could not connect to Ableton Live" };
       text = (this.level === "minimal" ? short : detailed)[event.status];
     }
     if (!text) return;

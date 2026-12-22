@@ -1,34 +1,56 @@
+import { useEffect, useRef, useState } from "react";
 import type { ConnectionStatus } from "@/domains/session/types";
 import type { DawSessionState } from "@/domains/websocket";
-
+import InfoTip from "@/components/shared/InfoTip";
+import ThemeToggle from "./ThemeToggle";
 
 type Props = {
   connectionStatus: ConnectionStatus;
+  /** Off unless the user has chosen ARIA feedback, so connection changes stay silent when feedback is disabled. */
+  announceConnection: boolean;
   sessionState: DawSessionState | null;
-  pairingCode: string;
-  pairingExpiresIn: number | null;
-  onPairingCodeChange: (value: string) => void;
   onForgetDevice: () => void;
   onConnect: () => void;
   onDisconnect: () => void;
+  onShowTour: () => void;
+};
+
+const CONNECTION_ANNOUNCEMENTS: Record<ConnectionStatus, string> = {
+  disconnected: "Disconnected from Ableton",
+  connecting: "Connecting to Ableton",
+  connected: "Connected to Ableton",
+  error: "Ableton connection failed"
 };
 
 export default function AppHeader({
-  connectionStatus, sessionState, pairingCode, pairingExpiresIn, onPairingCodeChange, onForgetDevice, onConnect,
-  onDisconnect
+  connectionStatus, announceConnection, sessionState, onForgetDevice, onConnect, onDisconnect, onShowTour
 }: Props) {
-  const pairingRequired = pairingExpiresIn !== null;
+  const [announcement, setAnnouncement] = useState("");
+  const previousStatus = useRef(connectionStatus);
+
+  useEffect(() => {
+    const changed = previousStatus.current !== connectionStatus;
+    previousStatus.current = connectionStatus;
+    if (!announceConnection) setAnnouncement("");
+    else if (changed) setAnnouncement(CONNECTION_ANNOUNCEMENTS[connectionStatus]);
+  }, [connectionStatus, announceConnection]);
+
   return (
     <header className="topbar">
-      <a className="brand-lockup" href="#main" aria-label="Mantra FE home">
-        <span className="brand-mark" aria-hidden="true">M</span>
-        <span className="brand-name">mantra<span>fe</span></span>
-      </a>
+      <div className="brand-group">
+        <h1>
+          <a className="brand-lockup" href="#main" aria-label="Music Mantra home">
+            <span className="brand-name">Music Mantra</span>
+          </a>
+        </h1>
+        <InfoTip id="header-tour-tip" label="the welcome tour" text="Reopen the welcome tour." onClick={onShowTour} />
+      </div>
       <div className="topbar-status">
         <span className={`status-dot status-${connectionStatus}`} aria-hidden="true" />
         <span>ABLETON</span>
         <strong>{connectionStatus}</strong>
       </div>
+      <div className="visually-hidden" role="status" aria-live="polite">{announcement}</div>
       {sessionState && (
         <div className="topbar-status session-status">
           <span>SESSION</span>
@@ -38,31 +60,17 @@ export default function AppHeader({
         </div>
       )}
       <div className="endpoint-control">
-        <label htmlFor="pairing-code">
-          {pairingRequired ? "Pairing code shown in Ableton Live" : "Pairing code"}
-        </label>
-        <input
-          id="pairing-code"
-          inputMode="numeric"
-          pattern="[0-9]{4}"
-          maxLength={4}
-          autoComplete="off"
-          placeholder="4 digits"
-          value={pairingCode}
-          onChange={(event) => onPairingCodeChange(event.target.value.replace(/\D/gu, "").slice(0, 4))}
-        />
         <button
           className="button button-dark"
           type="button"
           onClick={onConnect}
-          disabled={connectionStatus === "connecting" && (!pairingRequired || pairingCode.length !== 4)}
+          disabled={connectionStatus === "connecting"}
         >
-          {pairingRequired ? "Pair" : connectionStatus === "connecting" ? "Connecting…" : connectionStatus === "connected" ? "Reconnect" : "Connect"}
+          {connectionStatus === "connecting" ? "Connecting…" : connectionStatus === "connected" ? "Reconnect" : "Connect"}
         </button>
         <button className="button button-secondary" type="button" onClick={onDisconnect} disabled={connectionStatus === "disconnected"}>Disconnect</button>
-        <button className="button button-secondary" type="button" onClick={onForgetDevice}>
-          Forget this device
-        </button>
+        <button className="button button-secondary" type="button" onClick={onForgetDevice}>Forget</button>
+        <ThemeToggle />
       </div>
     </header>
   );

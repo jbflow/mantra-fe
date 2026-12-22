@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import { THEME_INIT_SCRIPT } from "@/domains/theme/theme";
 
 if (typeof window !== "undefined") {
   const storage = globalThis.localStorage as Partial<Storage> | undefined;
@@ -30,7 +31,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Mantra FE | Voice DAW Control",
+  title: "Music Mantra | Voice DAW Control",
   description: "Voice control and workflow builder for MIP-compatible DAW actions.",
 };
 
@@ -41,6 +42,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+      </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased`}
       >

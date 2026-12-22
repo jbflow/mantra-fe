@@ -88,8 +88,8 @@ describe("DawSocket device authentication", () => {
     vi.useRealTimers();
   });
 
-  it("pairs once with the four-digit Live code before forwarding commands", async () => {
-    socket = new DawSocket("ws://127.0.0.1", 39031, 39038, 10_000, "0427", false, store);
+  it("pairs once with the six-digit Live code before forwarding commands", async () => {
+    socket = new DawSocket("ws://127.0.0.1", 39031, 39038, 10_000, "042713", false, store);
     const pending = socket.connect();
     wsMock = MockWebSocket.instances[0]!;
     const connected = vi.fn();
@@ -99,7 +99,7 @@ describe("DawSocket device authentication", () => {
     expect(sent(wsMock, 1)).toMatchObject({
       type: "pair_request",
       version: 2,
-      code: "0427",
+      code: "042713",
       remember: false
     });
     expect(socket.isOpen()).toBe(false);
@@ -111,8 +111,27 @@ describe("DawSocket device authentication", () => {
     expect(sent(wsMock, 2)).toEqual({ type: "ping" });
   });
 
+  it("reports the Remote Script version and protocol from the auth challenge", async () => {
+    socket = new DawSocket("ws://127.0.0.1", 39031, 39038, 10_000, "042713", false, store);
+    void socket.connect().catch(() => undefined);
+    wsMock = MockWebSocket.instances[0]!;
+    const scriptInfo = vi.fn();
+    socket.on("scriptInfo", scriptInfo);
+
+    wsMock.$open();
+    await wsMock.$msg({
+      type: "auth_challenge",
+      version: 2,
+      nonce: SERVER_NONCE,
+      script_version: "0.4.0",
+      protocol_version: 2,
+      pairing_available: true
+    });
+    expect(scriptInfo).toHaveBeenCalledWith({ scriptVersion: "0.4.0", protocolVersion: 2 });
+  });
+
   it("stores a non-extractable private key only after remembered pairing succeeds", async () => {
-    socket = new DawSocket("ws://127.0.0.1", 39031, 39038, 10_000, "8120", true, store);
+    socket = new DawSocket("ws://127.0.0.1", 39031, 39038, 10_000, "812045", true, store);
     void socket.connect().catch(() => undefined);
     wsMock = MockWebSocket.instances[0]!;
     await begin(wsMock);
@@ -135,11 +154,11 @@ describe("DawSocket device authentication", () => {
     expect(sent(wsMock)).toMatchObject({ type: "pairing_start" });
     expect(wsMock.send).toHaveBeenCalledOnce();
 
-    void socket.connect("7261");
+    void socket.connect("726105");
     await vi.waitFor(() => expect(wsMock.send).toHaveBeenCalledTimes(2));
     expect(sent(wsMock, 1)).toMatchObject({
       type: "pair_request",
-      code: "7261",
+      code: "726105",
       remember: true
     });
     await approve(wsMock);
@@ -201,9 +220,28 @@ describe("DawSocket device authentication", () => {
     expect(socket.isOpen()).toBe(true);
   });
 
+  it("gives a dropped connection three full sweeps of each port, starting on the same port", async () => {
+    store.credential = await createDeviceCredential();
+    socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, "", true, store);
+    void socket.connect().catch(() => undefined);
+    wsMock = MockWebSocket.instances[0]!;
+    await begin(wsMock);
+    await approve(wsMock);
+    vi.useFakeTimers();
+    wsMock.$close(1006, "connection lost");
+    for (let attempt = 0; attempt < 24; attempt++) {
+      vi.advanceTimersByTime(1_000);
+      MockWebSocket.instances.at(-1)!.$close(1006, "connection refused");
+    }
+    vi.advanceTimersByTime(60_000);
+    const retries = MockWebSocket.instances.slice(1).map((instance) => instance.url);
+    const ports = Array.from({ length: 8 }, (_, index) => `ws://localhost:${39031 + index}`);
+    expect(retries).toEqual([...ports, ...ports, ...ports]);
+  });
+
   it("keeps the initial connection pending while searching the localhost ports", async () => {
     vi.useFakeTimers();
-    socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, "1234", false, store);
+    socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, "123456", false, store);
     const connected = vi.fn();
     const failed = vi.fn();
     const pending = socket.connect().then(connected, failed);
@@ -223,9 +261,25 @@ describe("DawSocket device authentication", () => {
     expect(failed).not.toHaveBeenCalled();
   });
 
+  it("tries each port in a sweep back to back, pausing only between sweeps, then stops", async () => {
+    vi.useFakeTimers();
+    socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, "123456", false, store);
+    const outcome = socket.connect().then(() => undefined, (error: Error) => error);
+    for (let attempt = 0; attempt < 24; attempt++) {
+      MockWebSocket.instances.at(-1)!.$close(1006, "connection refused");
+      // Only the pause after each sweep is retryMs; the ports within a sweep are tried back to back.
+      vi.advanceTimersByTime(attempt % 8 === 7 ? 1_000 : 1);
+      if (attempt === 6) expect(MockWebSocket.instances).toHaveLength(8);
+    }
+    expect(MockWebSocket.instances).toHaveLength(24);
+    vi.advanceTimersByTime(60_000);
+    expect(MockWebSocket.instances).toHaveLength(24);
+    expect((await outcome)?.message).toContain("Could not reach Ableton Live");
+  });
+
   it("does not repeatedly submit a rejected pairing code", async () => {
     vi.useFakeTimers();
-    socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, "1234", false, store);
+    socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, "123456", false, store);
     void socket.connect().catch(() => undefined);
     wsMock = MockWebSocket.instances[0]!;
     await begin(wsMock);
@@ -295,7 +349,7 @@ describe("DawSocket device authentication", () => {
 
   it("does not trust application messages before auth_ok", async () => {
     const received = vi.fn();
-    socket = new DawSocket("ws://127.0.0.1", 39031, 39038, 10_000, "1234", false, store);
+    socket = new DawSocket("ws://127.0.0.1", 39031, 39038, 10_000, "123456", false, store);
     socket.on("message", received);
     void socket.connect().catch(() => undefined);
     wsMock = MockWebSocket.instances[0]!;
@@ -307,7 +361,7 @@ describe("DawSocket device authentication", () => {
 
   it("times out authentication and retries on the next configured port", async () => {
     vi.useFakeTimers();
-    socket = new DawSocket("ws://127.0.0.1", 39031, 39038, 10_000, "1234", false, store);
+    socket = new DawSocket("ws://127.0.0.1", 39031, 39038, 10_000, "123456", false, store);
     void socket.connect().catch(() => undefined);
     wsMock = MockWebSocket.instances[0]!;
     const firstUrl = wsMock.url;
