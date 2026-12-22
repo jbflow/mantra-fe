@@ -179,19 +179,22 @@ a:focus-visible {
   background-position: right 12px center;
   background-size: 12px 8px;
 }
-.speak-button { width: 100%; min-height: 70px; display: flex; align-items: center; justify-content: center; gap: var(--space-3); margin-top: var(--space-4); border: 1px solid var(--green-border); border-radius: var(--radius-lg); background: var(--green-soft); color: var(--green); font-weight: 700; cursor: pointer; transition: background-color 140ms ease, transform 140ms ease; }
-.speak-button:hover { background: var(--green-soft-hover); }
-.speak-button:active { transform: translateY(1px); }
-.speak-button-active { background: var(--coral-soft); border-color: var(--coral-border); color: var(--coral-strong); }
-.speak-button-core { width: 27px; height: 27px; display: grid; place-items: center; border-radius: var(--radius-round); background: var(--green); color: var(--surface); font-size: var(--font-size-caption); }
-.speak-button-active .speak-button-core { background: var(--coral); }
+.speak-button { width: 64px; height: 64px; flex: none; display: flex; align-items: center; justify-content: center; margin: var(--space-4) auto 0; padding: 0; border: 1px solid var(--blue); border-radius: var(--radius-round); background: var(--blue-soft); color: var(--blue); cursor: pointer; transition: background-color 140ms ease, color 140ms ease, transform 140ms ease; }
+.speak-button:hover:not(:disabled) { background: var(--blue); color: var(--surface); }
+.speak-button:active:not(:disabled) { transform: scale(0.96); }
+.speak-button:disabled { opacity: 0.5; cursor: not-allowed; }
+.speak-button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.speak-button-icon { width: 28px; height: 28px; }
+.speak-button-active { background: var(--blue); color: var(--surface); animation: speak-glow 1.6s ease-in-out infinite; }
 .voice-status { min-height: 20px; margin: var(--space-2) 0 var(--space-3); color: var(--muted); text-align: center; font-size: var(--font-size-caption); }
 .toggle-label { display: flex; align-items: center; gap: 9px; color: var(--ink); font-size: var(--font-size-body-small); font-weight: 560; }
 .toggle-label input { width: 16px; height: 16px; accent-color: var(--green); }
 .toggle-group { display: flex; flex-direction: column; gap: var(--space-3); margin: var(--space-4) 0; }
 .toggle-row { display: flex; align-items: center; gap: var(--space-2); }
-.theme-toggle { width: 44px; height: 44px; flex: none; display: inline-grid; place-items: center; padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-round); background: var(--surface); cursor: pointer; transition: transform 400ms ease-in-out; }
+.theme-toggle { width: 44px; height: 44px; flex: none; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-round); background: transparent; cursor: pointer; transition: transform 400ms ease-in-out; }
 .theme-toggle svg { width: 28px; height: 28px; }
+.theme-toggle .yin-yang-dark { fill: var(--ink); }
+.theme-toggle .yin-yang-light { fill: var(--line-strong); }
 .theme-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .info-tip { position: relative; display: inline-flex; flex: none; }
 .info-tip-trigger { width: 24px; height: 24px; padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-round); background: var(--surface); color: var(--ink); font-size: var(--font-size-body-small); font-weight: 700; line-height: 1; cursor: help; }
@@ -305,6 +308,12 @@ a:focus-visible {
 .error-banner { margin: 0 14px 14px; padding: 10px; border: 1px solid var(--coral-border); border-radius: var(--radius-md); background: var(--coral-soft); color: var(--coral-strong); font-size: var(--font-size-body-small); overflow-wrap: anywhere; }
 .app-notice { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 14px 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--green-soft); color: var(--ink); font-size: var(--font-size-body-small); }
 .app-notice p { margin: 0; }
+.phone-notice { flex-direction: column; align-items: stretch; gap: 10px; }
+.phone-notice-form { display: grid; gap: 6px; }
+.phone-notice-form label { color: var(--muted); font-size: var(--font-size-caption); font-weight: 650; }
+.phone-notice-row { display: flex; gap: 8px; }
+.phone-notice-row input { min-width: 0; flex: 1; height: var(--control-height); padding: 0 11px; border: 1px solid var(--control-border); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); font-family: var(--font-geist-mono), monospace; font-size: var(--font-size-body-small); }
+.phone-notice-help { align-self: flex-start; color: var(--blue); font-size: var(--font-size-caption); }
 .app-tour { position: fixed; left: 14px; bottom: 14px; z-index: 40; width: min(340px, calc(100vw - 28px)); display: grid; gap: 8px; padding: 14px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px rgb(0 0 0 / 0.35); }
 .app-tour-header, .app-tour-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .app-tour h2 { margin: 0; font-size: var(--font-size-body); }
@@ -319,6 +328,10 @@ a:focus-visible {
 @keyframes pairing-spin { to { transform: rotate(360deg); } }
 @keyframes pairing-dot { 0%, 100% { opacity: 0.2; } 50% { opacity: 1; } }
 @keyframes tip-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes speak-glow {
+  0%, 100% { box-shadow: 0 0 6px 2px color-mix(in srgb, var(--blue) 45%, transparent); }
+  50% { box-shadow: 0 0 22px 8px color-mix(in srgb, var(--blue) 70%, transparent); }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .workflow-panel,
@@ -326,6 +339,7 @@ a:focus-visible {
   .pairing-dots span,
   .button,
   .speak-button,
+  .speak-button-active,
   .theme-toggle {
     animation: none;
     transition: none;

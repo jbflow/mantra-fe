@@ -40,11 +40,13 @@ export default function AppController() {
   const pauseRecognition = useCallback(() => voiceFeedbackRef.current?.pause() ?? Promise.resolve(), []);
   const resumeRecognition = useCallback(() => voiceFeedbackRef.current?.resume(), []);
   const feedback = useFeedback(preferences.feedbackLevel, preferences.feedbackDelivery, pauseRecognition, resumeRecognition);
+  const [phone, setPhone] = useState(false);
   const live = useLiveSession({
     enabled: hydrated,
     engine,
     report,
-    onFeedback: feedback.emit
+    onFeedback: feedback.emit,
+    phone
   });
   const evaluatedScriptState = evaluateRemoteScript(live.scriptInfo);
   // An older, unreadable or other-protocol script is offered the pinned install, so it is treated as `outdated`.
@@ -53,7 +55,6 @@ export default function AppController() {
     ? "outdated"
     : evaluatedScriptState;
   const [scriptDialogOpen, setScriptDialogOpen] = useState(false);
-  const [phone, setPhone] = useState(false);
   useEffect(() => {
     setPhone(isPhone(readPhoneSignals()));
   }, []);
@@ -172,7 +173,7 @@ export default function AppController() {
         />
       }
       installDialog={phone
-        ? scriptDialogOpen && <PhoneInstallNotice />
+        ? scriptDialogOpen && <PhoneInstallNotice address={live.dialHost} onConnect={live.connectToHost} />
         : (
           <RemoteScriptDialog
             open={scriptDialogOpen}
