@@ -37,7 +37,7 @@ export default function AppLayout({
         </section>
       </main>
       {feedbackRegion}
-      <footer className="app-footer"><span>MUSIC MANTRA</span><span>VOICE → MIP → WORKFLOW</span></footer>
+      <footer className="app-footer"><span>MUSIC MANTRA</span><span>VOICE → MIP → WORKFLOW</span><p className="app-footer-notice">Music Mantra is an independent project and is not affiliated with, endorsed by, or sponsored by Ableton AG. Ableton and Ableton Live are trademarks of Ableton AG.</p></footer>
     </div>
   );
 }
