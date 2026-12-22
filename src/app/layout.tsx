@@ -30,7 +30,7 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Mantra FE | Voice DAW Control",
+  title: "Music Mantra | Voice DAW Control",
   description: "Voice control and workflow builder for MIP-compatible DAW actions.",
 };
 

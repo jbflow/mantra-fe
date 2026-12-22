@@ -6,7 +6,8 @@ sends validated MIP intents to the Ableton Remote Script over a localhost WebSoc
 
 ## Use Mantra
 
-The hosted app is at [mantra.taoflowaudio.com](https://mantra.taoflowaudio.com). End-user setup is
+The hosted app is at [musicmantra.app](https://musicmantra.app), with a dev preview at
+[dev.musicmantra.app](https://dev.musicmantra.app). End-user setup is
 documented in the central Mantra guides:
 
 - [Install the Remote Script](https://github.com/jbflow/mantra/blob/dev/docs/INSTALLATION.md)

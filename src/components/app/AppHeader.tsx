@@ -35,9 +35,9 @@ export default function AppHeader({
   return (
     <header className="topbar">
       <h1>
-        <a className="brand-lockup" href="#main" aria-label="Mantra FE home">
+        <a className="brand-lockup" href="#main" aria-label="Music Mantra home">
           <span className="brand-mark" aria-hidden="true">M</span>
-          <span className="brand-name">mantra<span>fe</span></span>
+          <span className="brand-name">Music Mantra</span>
         </a>
       </h1>
       <div className="topbar-status">

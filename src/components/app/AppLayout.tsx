@@ -32,7 +32,7 @@ export default function AppLayout({
         </section>
       </main>
       {feedbackRegion}
-      <footer className="app-footer"><span>MANTRA FE</span><span>VOICE → MIP → WORKFLOW</span></footer>
+      <footer className="app-footer"><span>MUSIC MANTRA</span><span>VOICE → MIP → WORKFLOW</span></footer>
     </div>
   );
 }

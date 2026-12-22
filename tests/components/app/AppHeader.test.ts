@@ -36,7 +36,7 @@ describe('AppHeader', () => {
     await render('disconnected');
     const headings = container.querySelectorAll('h1');
     expect(headings).toHaveLength(1);
-    expect(headings[0].textContent).toContain('mantra');
+    expect(headings[0].textContent).toContain('Music Mantra');
   });
 
   it('keeps the status region silent on first render', async () => {
