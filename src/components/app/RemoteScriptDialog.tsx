@@ -135,7 +135,12 @@ export default function RemoteScriptDialog({ open, state, reportedVersion, onClo
           </ol>
         )}
 
-        {phase.kind === "working" && <p role="status">{phase.message}</p>}
+        {phase.kind === "working" && (
+          <div className="pairing-progress" role="status" aria-live="polite">
+            <span className="pairing-spinner" aria-hidden="true" />
+            <span>{phase.message}</span>
+          </div>
+        )}
         {phase.kind === "failed" && <p className="script-install-error" role="alert">{phase.message}</p>}
 
         <div className="script-install-actions">
