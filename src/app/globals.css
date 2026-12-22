@@ -149,7 +149,7 @@ a:focus-visible {
 .topbar-status strong { color: var(--ink); font-size: var(--font-size-caption); letter-spacing: 0; text-transform: capitalize; }
 .session-status strong { text-transform: none; }
 .status-dot,.voice-indicator,.activity-mark { width: 8px; height: 8px; display: inline-block; border-radius: var(--radius-round); background: var(--status-idle); }
-.status-connected,.voice-wake { background: var(--success); box-shadow: 0 0 0 3px rgb(78 128 96 / 14%); }
+.status-connected,.voice-wake { background: var(--success); box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 14%, transparent); }
 .status-connecting,.voice-processing { background: var(--warning); }
 .status-error,.voice-error { background: var(--coral); }
 .endpoint-control { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
@@ -179,7 +179,7 @@ a:focus-visible {
 select + .info-tip { margin-top: 6px; }
 .info-tip-trigger { width: 24px; height: 24px; padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-round); background: var(--surface); color: var(--ink); font-size: var(--font-size-body-small); font-weight: 700; line-height: 1; cursor: help; }
 .info-tip-trigger:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.info-tip-bubble { position: absolute; z-index: 20; bottom: calc(100% + 8px); left: 0; width: max-content; max-width: 240px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--ink); color: var(--surface); font-size: var(--font-size-body-small); font-weight: 450; line-height: 1.4; box-shadow: var(--shadow); }
+.info-tip-bubble { position: absolute; z-index: 20; bottom: calc(100% + 8px); left: 0; width: max-content; max-width: 240px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--ink); color: var(--surface); font-size: var(--font-size-body-small); font-weight: 450; line-height: 1.4; box-shadow: var(--shadow); animation: tip-in 140ms ease both; }
 .speak-toggle { padding: 12px 0 0; }
 .transcript-box { min-height: 80px; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-muted); }
 .transcript-box p { min-height: 22px; margin: 6px 0 0; color: var(--ink); overflow-wrap: anywhere; }
@@ -288,6 +288,18 @@ select + .info-tip { margin-top: 6px; }
 @keyframes panel-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes pairing-spin { to { transform: rotate(360deg); } }
 @keyframes pairing-dot { 0%, 100% { opacity: 0.2; } 50% { opacity: 1; } }
+@keyframes tip-in { from { opacity: 0; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .workflow-panel,
+  .info-tip-bubble,
+  .pairing-dots span,
+  .button,
+  .speak-button {
+    animation: none;
+    transition: none;
+  }
+}
 
 @media (max-width: 980px) {
   .app-main { grid-template-columns: 270px minmax(0, 1fr); padding: 12px; gap: 12px; }
