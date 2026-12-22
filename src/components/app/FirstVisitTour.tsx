@@ -9,7 +9,7 @@ const STEPS = [
   },
   {
     title: "Connect to Live",
-    body: "Start the Mantra Remote Script in Ableton Live, then press Connect in the header. Forget removes the saved device."
+    body: "If Mantra asks you to install the Remote Script, do that first. Then start it in Ableton Live and press Connect in the header. Forget removes the saved device."
   },
   {
     title: "Give a command",
@@ -17,11 +17,11 @@ const STEPS = [
   },
   {
     title: "Map a MIDI button",
-    body: "Connect a MIDI input in the MIDI panel, then press Speak key and tap a hardware button to bind it to a command."
+    body: "Pick a MIDI input, then press Learn key and hit a button on your controller. That button now presses Speak. The MIDI map only does this one job."
   },
   {
     title: "Build workflows",
-    body: "Recognised commands become steps in the workflow builder. Create a trigger, add actions, and reorder them to suit your set."
+    body: "A workflow runs a sequence from one phrase. Each step is either an Ableton command in plain language, such as set tempo to 120, or a MIDI message sent through Web MIDI. Steps run in order."
   },
   {
     title: "Follow the activity",

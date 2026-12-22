@@ -4,9 +4,9 @@ import type { FeedbackDelivery, FeedbackLevel } from "@/domains/speech/FeedbackS
 import type { WakePhrase } from "@/domains/preferences";
 
 export const WAKE_PHRASE_OPTIONS: SelectOption<WakePhrase>[] = [
-  { value: "bumblebee", label: "Bumblebee" },
+  { value: "jarvis", label: "Jarvis" },
   { value: "computer", label: "Computer" },
-  { value: "jarvis", label: "Jarvis" }
+  { value: "bumblebee", label: "Bumblebee" }
 ];
 
 export const LANGUAGE_OPTIONS: SelectOption<string>[] = [

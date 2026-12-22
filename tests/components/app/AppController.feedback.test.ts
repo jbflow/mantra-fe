@@ -98,7 +98,7 @@ describe("AppController - feedback and accessibility", () => {
   });
 
   it("speaks the error message when a result fails", async () => {
-    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ feedbackDelivery: "web-speech" }));
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ feedbackDelivery: "web-speech", feedbackLevel: "minimal" }));
     await mount();
     const socket = await say("mute bass");
     await act(async () => {
@@ -129,7 +129,7 @@ describe("AppController - feedback and accessibility", () => {
     await mount();
     const level = container.querySelector<HTMLSelectElement>("#feedback-level")!;
     const delivery = container.querySelector<HTMLSelectElement>("#feedback-delivery")!;
-    expect(level.value).toBe("minimal");
+    expect(level.value).toBe("none");
     expect(delivery.value).toBe("off");
     await act(async () => {
       level.value = "detailed";
@@ -186,6 +186,7 @@ describe("AppController - feedback and accessibility", () => {
   });
 
   it("announces results and errors through ARIA without browser speech or duplicate live regions", async () => {
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ feedbackLevel: "minimal" }));
     await mount();
     const socket = await say("play");
     const delivery = container.querySelector<HTMLSelectElement>("#feedback-delivery")!;

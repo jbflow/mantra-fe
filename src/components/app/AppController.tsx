@@ -57,14 +57,23 @@ export default function AppController() {
   useEffect(() => {
     setPhone(isPhone(readPhoneSignals()));
   }, []);
+  const [tourDue, setTourDue] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
+  // Set once the first connection attempt has ended, or an install prompt has been decided.
+  const [installSettled, setInstallSettled] = useState(false);
+  // A phone's install notice cannot be dismissed, so it does not hold the tour back.
+  const installDialogBlocking = scriptDialogOpen && !phone;
   useEffect(() => {
-    setTourOpen(shouldShowTour());
+    setTourDue(shouldShowTour());
   }, []);
   const closeTour = useCallback(() => {
     markTourSeen();
+    setTourDue(false);
     setTourOpen(false);
   }, []);
+  useEffect(() => {
+    if (tourDue && installSettled && !installDialogBlocking) setTourOpen(true);
+  }, [tourDue, installSettled, installDialogBlocking]);
   useAnnouncements(feedback.emit, errorState);
 
   // The install popup opens in two cases only:
@@ -77,18 +86,22 @@ export default function AppController() {
   useEffect(() => {
     // The session starts as `disconnected` before auto-connect begins, so only a status after an attempt counts.
     if (live.status === "connecting" || live.status === "connected") connectionAttempted.current = true;
-    if (!connectionAttempted.current || firstVisitPromptShown.current || getStorage().getItem(REMOTE_SCRIPT_VERIFIED_KEY)) return;
-    if ((live.status === "error" || live.status === "disconnected") && scriptState === "unknown") {
+    if (!connectionAttempted.current) return;
+    if (live.status !== "error" && live.status !== "disconnected") return;
+    if (!firstVisitPromptShown.current && !getStorage().getItem(REMOTE_SCRIPT_VERIFIED_KEY) && scriptState === "unknown") {
       firstVisitPromptShown.current = true;
       setScriptDialogOpen(true);
     }
+    setInstallSettled(true);
   }, [live.status, scriptState]);
   useEffect(() => {
     if (scriptState === "compatible") {
       getStorage().setItem(REMOTE_SCRIPT_VERIFIED_KEY, "true");
       setScriptDialogOpen(false);
+      setInstallSettled(true);
     } else if (scriptState === "outdated") {
       setScriptDialogOpen(true);
+      setInstallSettled(true);
     }
   }, [scriptState]);
 

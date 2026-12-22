@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ActivityItem } from "@/domains/activity";
+import InfoTip from "@/components/shared/InfoTip";
 
 type Props = { activity: ActivityItem[] };
 
@@ -34,7 +35,7 @@ export default function ActivityFeed({ activity }: Props) {
   return (
     <section className="activity-panel" aria-labelledby="activity-heading">
       <div className="panel-heading activity-heading">
-        <div><p className="eyebrow">03 / LIVE FEED</p><h2 id="activity-heading">Activity</h2></div>
+        <div><p className="eyebrow">03 / LIVE FEED</p><div className="heading-with-tip"><h2 id="activity-heading">Activity</h2><InfoTip id="activity-tip" label="activity" text="A live log of what Mantra heard, sent and received. Use it to see what ran and where a command failed." /></div></div>
         <span className="activity-count">{activity.length} events</span>
       </div>
       <div className="visually-hidden" role="status" aria-live="polite">{announcement}</div>

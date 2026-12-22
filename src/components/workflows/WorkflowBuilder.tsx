@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import type { Workflow, WorkflowAction } from "@/domains/workflows";
+import InfoTip from "@/components/shared/InfoTip";
 import WorkflowEditor from "./WorkflowEditor";
 import WorkflowList from "./WorkflowList";
 
@@ -52,7 +53,10 @@ export default function WorkflowBuilder({ workflows, selectedWorkflowId, midiOut
       <header className="panel-heading workflow-panel-heading">
         <div>
           <p className="eyebrow">COMMAND DESIGN</p>
-          <h2 id="workflow-heading">Workflows</h2>
+          <div className="heading-with-tip">
+            <h2 id="workflow-heading">Workflows</h2>
+            <InfoTip id="workflow-tip" label="workflows" text="One phrase runs a sequence of steps: Ableton commands in plain language, or MIDI messages sent through Web MIDI. Steps run in order." />
+          </div>
         </div>
         <button className="button button-primary" type="button" onClick={create}>
           <span aria-hidden="true">+</span> New workflow
