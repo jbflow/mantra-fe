@@ -212,11 +212,11 @@ describe("AppController - voice and connection lifecycle", () => {
     const connections = MockWebSocket.instances.length;
     expect(connections).toBeGreaterThan(0);
     expect(wake.instances).toHaveLength(0);
-    await toggle("Automatically enable wake-word");
+    await toggle("Auto-start listening");
     expect(wake.instances).toHaveLength(1);
     expect(MockWebSocket.instances).toHaveLength(connections);
     expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!)).toMatchObject({ autoListen: true });
-    await toggle("Automatically enable wake-word");
+    await toggle("Auto-start listening");
     expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!)).toMatchObject({ autoListen: false });
   });
 

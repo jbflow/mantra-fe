@@ -40,7 +40,7 @@ export default function MidiInputPanel({
         >{learningMidi ? "Press a key…" : "Learn key"}</button>
       </div>
       <button className="button button-full button-secondary" type="button" onClick={onEnableMidi}>
-        {midiReady ? "Refresh MIDI devices" : "Enable WebMIDI"}
+        {midiReady ? "Refresh devices" : "Enable WebMIDI"}
       </button>
       {midiOutputs.length > 0 && <p className="quiet-copy">{midiOutputs.length} MIDI output{midiOutputs.length === 1 ? "" : "s"} available to workflows.</p>}
     </section>

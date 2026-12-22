@@ -74,7 +74,7 @@ export default function WorkflowEditor({
         <div className="editor-commands">
           <ToggleField label="Enabled" checked={workflow.enabled} onChange={(enabled) => onUpdateWorkflow(workflow.id, { enabled })} />
           <button className="button button-subtle button-danger" type="button" onClick={() => onDeleteWorkflow(workflow.id)}>
-            Delete workflow
+            Delete
           </button>
         </div>
       </div>

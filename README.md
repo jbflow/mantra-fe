@@ -19,7 +19,7 @@ documented in the central Mantra guides:
 
 The app shows an install popup on your first visit, and again whenever Live reports a Remote Script
 that this version of Mantra does not support. Compatible connections show no popup. The popup says
-**Install Remote Script** or **Update Remote Script**. It asks you to choose Live's Remote Scripts
+**Install** or **Update**. It asks you to choose Live's Remote Scripts
 folder, then replaces any existing `Mantra` folder there with the pinned package. Downgrades and
 versions outside the supported range are refused.
 

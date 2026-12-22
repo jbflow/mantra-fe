@@ -156,7 +156,7 @@ describe('WorkflowBuilder', () => {
     it('moves focus to the selected workflow after deleting the current one', async () => {
       const other: Workflow = { id: 'workflow-2', trigger: 'next', enabled: true, actions: [] };
       await render({ ...defaultProps, workflows: [mockWorkflows[0], other] });
-      await click([...container.querySelectorAll('button')].find((b) => b.textContent === 'Delete workflow')!);
+      await click([...container.querySelectorAll('button')].find((b) => b.textContent === 'Delete')!);
       await render({ ...defaultProps, workflows: [other], selectedWorkflowId: 'workflow-2' });
       expect(document.activeElement?.classList.contains('workflow-list-item')).toBe(true);
     });

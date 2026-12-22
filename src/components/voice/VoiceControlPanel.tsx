@@ -75,8 +75,8 @@ export default function VoiceControlPanel({
       <SpeakButton isRecording={isRecording} disabled={speakDisabled} onClick={onSpeak} />
       <p className="voice-status" role="status" aria-live={liveInput ? "polite" : "off"}>{voiceStatusLabel}</p>
       <ToggleField className="wake-toggle" label="Listen for wake word" checked={wakeEnabled} onChange={onWakeEnabledChange} />
-      <ToggleField label="Automatically enable wake-word listening on startup" checked={autoListen} onChange={onAutoListenChange} />
-      <ToggleField label="Continue listening after each command" checked={continuousListening} onChange={onContinuousListeningChange} />
+      <ToggleField label="Auto-start listening" checked={autoListen} onChange={onAutoListenChange} />
+      <ToggleField label="Keep listening" checked={continuousListening} onChange={onContinuousListeningChange} />
       <FeedbackSettings
         feedbackLevel={feedbackLevel}
         feedbackDelivery={feedbackDelivery}

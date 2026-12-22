@@ -11,7 +11,7 @@ export default function SpeakButton({ isRecording, disabled, onClick }: Props) {
       disabled={disabled}
     >
       <span className="speak-button-core" aria-hidden="true">{isRecording ? "■" : "●"}</span>
-      <span>{isRecording ? "Stop capture" : "Press to speak"}</span>
+      <span>{isRecording ? "Stop" : "Speak"}</span>
     </button>
   );
 }

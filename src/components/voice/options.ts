@@ -18,7 +18,7 @@ export const LANGUAGE_OPTIONS: SelectOption<string>[] = [
 
 export const ENGINE_OPTIONS: SelectOption<RecognitionEngineId>[] = [
   { value: "web-speech", label: "Browser (Web Speech API)" },
-  { value: "whisper", label: "Local Whisper (on this device)" }
+  { value: "whisper", label: "Local Whisper" }
 ];
 
 export const WHISPER_MODEL_OPTIONS = WHISPER_MODELS.map((model) => ({ value: model.id, label: model.label }));
@@ -31,6 +31,6 @@ export const FEEDBACK_LEVEL_OPTIONS: SelectOption<FeedbackLevel>[] = [
 
 export const FEEDBACK_DELIVERY_OPTIONS: SelectOption<FeedbackDelivery>[] = [
   { value: "off", label: "Off" },
-  { value: "aria", label: "ARIA only (screen reader)" },
-  { value: "web-speech", label: "Web Speech only (browser voice)" }
+  { value: "aria", label: "ARIA (screen reader)" },
+  { value: "web-speech", label: "Web Speech (browser voice)" }
 ];

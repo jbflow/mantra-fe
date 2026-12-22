@@ -113,7 +113,7 @@ export default function AppController() {
           sessionState={live.sessionState}
           onForgetDevice={() => {
             void live.forgetDevice()?.then(() =>
-              report.activity("This browser no longer remembers the Ableton device key", "received")
+              report.activity("Ableton device forgotten", "received")
             ).catch((cause: unknown) =>
               report.fail(cause instanceof Error ? cause.message : "Unable to forget this device")
             );

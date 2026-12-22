@@ -64,9 +64,7 @@ export default function AppHeader({
           {connectionStatus === "connecting" ? "Connecting…" : connectionStatus === "connected" ? "Reconnect" : "Connect"}
         </button>
         <button className="button button-secondary" type="button" onClick={onDisconnect} disabled={connectionStatus === "disconnected"}>Disconnect</button>
-        <button className="button button-secondary" type="button" onClick={onForgetDevice}>
-          Forget this device
-        </button>
+        <button className="button button-secondary" type="button" onClick={onForgetDevice}>Forget</button>
       </div>
     </header>
   );

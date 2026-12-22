@@ -24,7 +24,7 @@ export default function SpeechSettings({
     <>
       <SelectField id="wake-phrase" label="Wake word" value={wakePhrase} options={WAKE_PHRASE_OPTIONS} onChange={onWakePhraseChange} />
       <SelectField id="speech-language" label="Speech language" value={language} options={LANGUAGE_OPTIONS} onChange={onLanguageChange} />
-      <SelectField id="speech-engine" label="Speech recognition engine" value={recognitionEngine} options={ENGINE_OPTIONS} onChange={onRecognitionEngineChange} />
+      <SelectField id="speech-engine" label="Recognition engine" value={recognitionEngine} options={ENGINE_OPTIONS} onChange={onRecognitionEngineChange} />
       {recognitionEngine === "whisper" && (
         <SelectField id="whisper-model" label="Whisper model" value={whisperModel} options={WHISPER_MODEL_OPTIONS} onChange={onWhisperModelChange} />
       )}

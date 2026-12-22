@@ -39,7 +39,7 @@ export default function ActivityFeed({ activity }: Props) {
       </div>
       <div className="visually-hidden" role="status" aria-live="polite">{announcement}</div>
       {activity.length === 0 ? (
-        <p className="quiet-copy">Engine acknowledgements and workflow dispatches will appear here.</p>
+        <p className="quiet-copy">Events will appear here.</p>
       ) : (
         <ol className="activity-list">
           {activity.map((item) => (
