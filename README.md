@@ -89,8 +89,10 @@ npm run build
 ```
 
 The test command runs the Vitest suite. The production build creates a static export in `out/`;
-serve that directory with a static host. The build needs network access for Google Fonts and the
-Git dependencies pinned in the lockfile. The `npm run lint` script currently calls `next lint`,
+serve that directory with a static host. `npm run build` also writes the CSP script and style
+hashes into `out/_headers` (`scripts/write-csp-hashes.mjs`); `public/_headers` contains placeholders
+and must not be deployed without that step. The build needs network access for the Remote Script
+fetch and the Git dependencies pinned in the lockfile. The `npm run lint` script currently calls `next lint`,
 which is not supported by the checked-in Next.js version.
 
 For the sibling repository layout and cross-component test pipeline, see the
