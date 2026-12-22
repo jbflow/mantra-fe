@@ -17,6 +17,7 @@ import { useVoice } from "@/hooks/useVoice";
 import { useWorkflows } from "@/hooks/useWorkflows";
 import AppHeader from "./AppHeader";
 import AppLayout from "./AppLayout";
+import BrowserNotice from "./BrowserNotice";
 import PairingDialog from "./PairingDialog";
 import RemoteScriptDialog from "./RemoteScriptDialog";
 import { evaluateRemoteScript, isNewerThanRange, type RemoteScriptState } from "@/domains/compatibility/remoteScriptVersion";
@@ -122,6 +123,7 @@ export default function AppController() {
           onDisconnect={live.disconnect}
         />
       }
+      browserNotice={<BrowserNotice />}
       pairingDialog={
         <PairingDialog
           pairing={live.pairing}

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 
 type Props = {
   header: ReactNode;
+  browserNotice: ReactNode;
   pairingDialog: ReactNode;
   installDialog: ReactNode;
   voicePanel: ReactNode;
@@ -13,11 +14,12 @@ type Props = {
 };
 
 export default function AppLayout({
-  header, pairingDialog, installDialog, voicePanel, midiPanel, error, workflowBuilder, activityFeed, feedbackRegion
+  header, browserNotice, pairingDialog, installDialog, voicePanel, midiPanel, error, workflowBuilder, activityFeed, feedbackRegion
 }: Props) {
   return (
     <div className="app-shell">
       {header}
+      {browserNotice}
       {pairingDialog}
       {installDialog}
       <main className="app-main" id="main">
