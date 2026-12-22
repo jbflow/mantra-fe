@@ -18,6 +18,7 @@ import { useWorkflows } from "@/hooks/useWorkflows";
 import AppHeader from "./AppHeader";
 import AppLayout from "./AppLayout";
 import BrowserNotice from "./BrowserNotice";
+import FirstVisitTour from "./FirstVisitTour";
 import PhoneInstallNotice from "./PhoneInstallNotice";
 import PairingDialog from "./PairingDialog";
 import RemoteScriptDialog from "./RemoteScriptDialog";
@@ -214,6 +215,7 @@ export default function AppController() {
       }
       activityFeed={<ActivityFeed activity={activity} />}
       feedbackRegion={<div ref={feedback.regionRef} className="visually-hidden" role="status" aria-live="polite" aria-atomic="true" />}
+      tour={<FirstVisitTour />}
     />
   );
 }

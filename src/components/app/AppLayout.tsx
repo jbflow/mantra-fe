@@ -11,10 +11,11 @@ type Props = {
   workflowBuilder: ReactNode;
   activityFeed: ReactNode;
   feedbackRegion: ReactNode;
+  tour: ReactNode;
 };
 
 export default function AppLayout({
-  header, browserNotice, pairingDialog, installDialog, voicePanel, midiPanel, error, workflowBuilder, activityFeed, feedbackRegion
+  header, browserNotice, pairingDialog, installDialog, voicePanel, midiPanel, error, workflowBuilder, activityFeed, feedbackRegion, tour
 }: Props) {
   return (
     <div className="app-shell">
@@ -34,6 +35,7 @@ export default function AppLayout({
         </section>
       </main>
       {feedbackRegion}
+      {tour}
       <footer className="app-footer"><span>MUSIC MANTRA</span><span>VOICE → MIP → WORKFLOW</span></footer>
     </div>
   );
