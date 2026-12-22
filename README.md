@@ -23,10 +23,9 @@ built for Chromium.
 
 ### Phones
 
-Mantra runs in a phone browser, but the phone cannot install the Remote Script. The Remote Script must
-be installed on the computer running Ableton Live. On a phone, the app shows that requirement instead
-of the install popup. The phone then needs to reach the computer's local address, which is not yet
-covered by the guides above.
+Mantra runs in a phone browser, but a phone cannot install the Remote Script or connect to Live yet.
+The Remote Script must be installed on the computer running Ableton Live, and it accepts connections
+only from that computer. On a phone, the app shows that requirement instead of the install popup.
 
 ### Install or update the Remote Script from the app
 
@@ -57,7 +56,8 @@ connection succeeds or you cancel it. Live does not display a code on launch.
 The app remembers this browser using a non-extractable Web Crypto key in IndexedDB, so later
 connections authenticate automatically without the dialog. The code is one-use and expires, and no
 MIP command is sent before authentication. A rejected or expired code keeps the dialog open with the
-reason and a Try again button. Too many wrong codes lock pairing until Live issues a new code.
+reason and a Try again button. Too many wrong codes start a lockout; once it ends, reconnect to request a
+new code.
 
 Mantra uses standard `ws://` on localhost without TLS or certificates. Chrome may ask permission
 for the hosted HTTPS app to connect to local software. Remote devices are not supported for now.
