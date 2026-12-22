@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   downloadPackage,
   installRemoteScript,
+  pickRemoteScriptsFolder,
   readInstalledVersion,
   unpackPackage
 } from "@/domains/install/remoteScriptInstaller";
@@ -171,5 +172,20 @@ describe("installRemoteScript", () => {
 
     expect(filePaths(root)).toEqual(["Mantra/Socket.py", "Mantra/__init__.py", "Mantra/version.py"]);
     expect(await readInstalledVersion(asHandle(root))).toBe(VERSION);
+  });
+});
+
+describe("pickRemoteScriptsFolder", () => {
+  afterEach(() => {
+    delete (window as Window & { showDirectoryPicker?: unknown }).showDirectoryPicker;
+  });
+
+  it("opens the picker in Music under a stable id, so Chrome remembers the last folder", () => {
+    const picker = vi.fn(() => Promise.resolve(asHandle(new FakeDirectory("Remote Scripts", ""))));
+    (window as Window & { showDirectoryPicker?: unknown }).showDirectoryPicker = picker;
+
+    void pickRemoteScriptsFolder();
+
+    expect(picker).toHaveBeenCalledWith({ id: "mantra-remote-scripts", mode: "readwrite", startIn: "music" });
   });
 });
