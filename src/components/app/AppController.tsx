@@ -18,9 +18,11 @@ import { useWorkflows } from "@/hooks/useWorkflows";
 import AppHeader from "./AppHeader";
 import AppLayout from "./AppLayout";
 import BrowserNotice from "./BrowserNotice";
+import PhoneInstallNotice from "./PhoneInstallNotice";
 import PairingDialog from "./PairingDialog";
 import RemoteScriptDialog from "./RemoteScriptDialog";
 import { evaluateRemoteScript, isNewerThanRange, type RemoteScriptState } from "@/domains/compatibility/remoteScriptVersion";
+import { isPhone, readPhoneSignals } from "@/domains/device/phone";
 import { getStorage } from "@/domains/shared/storage";
 
 /** Set once a compatible Remote Script has connected in this browser, so the first-visit install popup stops. */
@@ -49,6 +51,10 @@ export default function AppController() {
     ? "outdated"
     : evaluatedScriptState;
   const [scriptDialogOpen, setScriptDialogOpen] = useState(false);
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    setPhone(isPhone(readPhoneSignals()));
+  }, []);
   useAnnouncements(feedback.emit, errorState);
 
   // The install popup opens in two cases only:
@@ -132,14 +138,16 @@ export default function AppController() {
           onCancel={live.disconnect}
         />
       }
-      installDialog={
-        <RemoteScriptDialog
-          open={scriptDialogOpen}
-          state={scriptState}
-          reportedVersion={live.scriptInfo?.scriptVersion}
-          onClose={() => setScriptDialogOpen(false)}
-        />
-      }
+      installDialog={phone
+        ? scriptDialogOpen && <PhoneInstallNotice />
+        : (
+          <RemoteScriptDialog
+            open={scriptDialogOpen}
+            state={scriptState}
+            reportedVersion={live.scriptInfo?.scriptVersion}
+            onClose={() => setScriptDialogOpen(false)}
+          />
+        )}
       voicePanel={
         <VoiceControlPanel
           wakePhrase={preferences.wakePhrase}

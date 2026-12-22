@@ -15,7 +15,7 @@ export default function BrowserNotice() {
   if (!unsupported || dismissed) return null;
 
   return (
-    <div className="browser-notice" role="status">
+    <div className="app-notice" role="status">
       <p>Mantra works best in Chromium browsers on desktop, or Chrome on Android. This browser may not work fully.</p>
       <button type="button" className="button button-subtle" onClick={() => setDismissed(true)}>
         Dismiss
