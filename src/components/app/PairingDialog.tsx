@@ -17,6 +17,7 @@ export default function PairingDialog({ pairing, onSubmit, onRetry, onCancel }: 
   const [code, setCode] = useState("");
   const open = pairing !== null;
   const failed = pairing?.error !== undefined;
+  const submitting = pairing?.submitting === true && !failed;
   const minutes = pairing ? Math.ceil(pairing.expiresIn / 60) : 0;
 
   useEffect(() => {
@@ -45,12 +46,23 @@ export default function PairingDialog({ pairing, onSubmit, onRetry, onCancel }: 
           }}
         >
           <h2 id="pairing-title">Pair with Ableton Live</h2>
-          <p id="pairing-description">
-            Enter the six-digit code shown in Ableton Live. It expires in {minutes} minute{minutes === 1 ? "" : "s"}.
-          </p>
+          {submitting ? (
+            <>
+              <p id="pairing-description">Checking the code with Ableton Live.</p>
+              <div className="pairing-progress" role="status" aria-live="polite">
+                <span className="pairing-spinner" aria-hidden="true" />
+                <span>Pairing</span>
+                <span className="pairing-dots" aria-hidden="true"><span>.</span><span>.</span><span>.</span></span>
+              </div>
+            </>
+          ) : (
+            <p id="pairing-description">
+              Enter the six-digit code shown in Ableton Live. It expires in {minutes} minute{minutes === 1 ? "" : "s"}.
+            </p>
+          )}
           {failed ? (
             <p className="pairing-error" role="alert">{pairing.error}</p>
-          ) : (
+          ) : submitting ? null : (
             <>
               <label htmlFor="pairing-code">Pairing code</label>
               <input
@@ -69,7 +81,7 @@ export default function PairingDialog({ pairing, onSubmit, onRetry, onCancel }: 
           <div className="pairing-actions">
             {failed ? (
               <button className="button button-dark" type="button" onClick={onRetry}>Try again</button>
-            ) : (
+            ) : submitting ? null : (
               <button className="button button-dark" type="submit" disabled={!PAIRING_CODE_PATTERN.test(code)}>
                 Pair
               </button>

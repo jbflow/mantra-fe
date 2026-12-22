@@ -18,6 +18,8 @@ type Options = {
 /** A pairing prompt is open from `pairing_required` until the connection succeeds or is abandoned. */
 export type PairingPrompt = {
   expiresIn: number;
+  /** A code has been sent and Live has not yet accepted or rejected it. */
+  submitting?: boolean;
   /** Why the last attempt failed; the prompt stays open so the user can retry. */
   error?: string;
 };
@@ -36,12 +38,12 @@ export const useLiveSession = ({ enabled, engine, report, onFeedback }: Options)
     ...report,
     error: (message, announced) => {
       lastSessionError.current = message;
-      setPairing((current) => current && { ...current, error: message });
+      setPairing((current) => current && { ...current, error: message, submitting: false });
       report.error(message, announced);
     },
     fail: (message) => {
       lastSessionError.current = message;
-      setPairing((current) => current && { ...current, error: message });
+      setPairing((current) => current && { ...current, error: message, submitting: false });
       report.fail(message);
     },
     clearError: (message) => {
@@ -85,7 +87,7 @@ export const useLiveSession = ({ enabled, engine, report, onFeedback }: Options)
     connect: useCallback(() => sessionRef.current?.reconnect(), []),
     /** Sends the code shown in Ableton Live and clears the error from the previous attempt. */
     submitPairingCode: useCallback((code: string) => {
-      setPairing((current) => current && { ...current, error: undefined });
+      setPairing((current) => current && { ...current, error: undefined, submitting: true });
       return sessionRef.current?.ensureConnected(code);
     }, []),
     disconnect: useCallback(() => sessionRef.current?.disconnect(), []),
