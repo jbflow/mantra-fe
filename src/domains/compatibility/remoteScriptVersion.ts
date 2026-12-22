@@ -7,7 +7,7 @@ export type ScriptInfo = { scriptVersion?: string; protocolVersion?: number };
  * `unknown`: no challenge seen yet, so Live has not reported a version.
  * `outdated`: the script is below the supported range or predates version reporting.
  * `compatible`: the script is inside the supported range and speaks the expected protocol.
- * `incompatible`: the script is newer than this frontend supports, so the frontend needs updating.
+ * `incompatible`: the script is newer than the range, has an unreadable version, or speaks another protocol.
  */
 export type RemoteScriptState = "unknown" | "outdated" | "compatible" | "incompatible";
 
@@ -58,4 +58,18 @@ export const evaluateRemoteScript = (
   if (info.protocolVersion !== undefined && info.protocolVersion !== protocolVersion) return "incompatible";
   if (satisfiesRange(version, range)) return "compatible";
   return isBelowRange(version, range) ? "outdated" : "incompatible";
+};
+
+/**
+ * True when the script reports a version at or above the range's exclusive upper bound. Installing the pinned
+ * version over such a script would be a downgrade, which the installer refuses.
+ */
+export const isNewerThanRange = (
+  info: ScriptInfo | null,
+  { range }: Pick<typeof manifest.remoteScript, "range"> = manifest.remoteScript
+): boolean => {
+  const version = info?.scriptVersion === undefined ? undefined : parseVersion(info.scriptVersion);
+  const upperBound = range.trim().split(/\s+/u).map((comparator) => /^<(\d.*)$/u.exec(comparator)?.[1]).find(Boolean);
+  const bound = upperBound === undefined ? undefined : parseVersion(upperBound);
+  return version !== undefined && bound !== undefined && compareVersions(version, bound) >= 0;
 };

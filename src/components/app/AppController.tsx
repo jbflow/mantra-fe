@@ -19,7 +19,7 @@ import AppHeader from "./AppHeader";
 import AppLayout from "./AppLayout";
 import PairingDialog from "./PairingDialog";
 import RemoteScriptDialog from "./RemoteScriptDialog";
-import { evaluateRemoteScript } from "@/domains/compatibility/remoteScriptVersion";
+import { evaluateRemoteScript, isNewerThanRange, type RemoteScriptState } from "@/domains/compatibility/remoteScriptVersion";
 import { getStorage } from "@/domains/shared/storage";
 
 /** Set once a compatible Remote Script has connected in this browser, so the first-visit install popup stops. */
@@ -41,14 +41,19 @@ export default function AppController() {
     report,
     onFeedback: feedback.emit
   });
-  const scriptState = evaluateRemoteScript(live.scriptInfo);
+  const evaluatedScriptState = evaluateRemoteScript(live.scriptInfo);
+  // An older, unreadable or other-protocol script is offered the pinned install, so it is treated as `outdated`.
+  // A script newer than the range would need a downgrade, which the installer refuses, so it stays `incompatible`.
+  const scriptState: RemoteScriptState = evaluatedScriptState === "incompatible" && !isNewerThanRange(live.scriptInfo)
+    ? "outdated"
+    : evaluatedScriptState;
   const [scriptDialogOpen, setScriptDialogOpen] = useState(false);
   useAnnouncements(feedback.emit, errorState);
 
   // The install popup opens in two cases only:
   // - first visit, when the first connection attempt fails and no script has reported in;
-  // - the frontend needs a newer script than the one Live is running (`outdated`).
-  // An `incompatible` script is not prompted for, because the fix is updating Mantra rather than the script.
+  // - the frontend needs a newer script than the one Live is running (`outdated`, which includes older or unreadable scripts).
+  // A script newer than the range is not prompted for, because the fix is updating Mantra rather than the script.
   // The first-visit flag is only set once a compatible script connects, so the first-visit prompt returns until it works.
   const firstVisitPromptShown = useRef(false);
   const connectionAttempted = useRef(false);

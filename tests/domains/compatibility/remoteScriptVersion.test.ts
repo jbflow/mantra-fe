@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { evaluateRemoteScript } from "@/domains/compatibility/remoteScriptVersion";
+import { evaluateRemoteScript, isNewerThanRange } from "@/domains/compatibility/remoteScriptVersion";
 
 const supported = { range: ">=0.4.0 <0.5.0", protocolVersion: 2 };
 
@@ -29,5 +29,20 @@ describe("evaluateRemoteScript", () => {
   it("flags unparseable versions and protocol mismatches as incompatible", () => {
     expect(evaluateRemoteScript({ scriptVersion: "not-a-version" }, supported)).toBe("incompatible");
     expect(evaluateRemoteScript({ scriptVersion: "0.4.0", protocolVersion: 3 }, supported)).toBe("incompatible");
+  });
+});
+
+describe("isNewerThanRange", () => {
+  it("is true only for scripts at or above the exclusive upper bound", () => {
+    expect(isNewerThanRange({ scriptVersion: "0.5.0" }, supported)).toBe(true);
+    expect(isNewerThanRange({ scriptVersion: "0.10.0" }, supported)).toBe(true);
+    expect(isNewerThanRange({ scriptVersion: "0.4.9" }, supported)).toBe(false);
+  });
+
+  it("is false for older, unreadable or other-protocol scripts, so they can be upgraded", () => {
+    expect(isNewerThanRange({ scriptVersion: "0.3.9" }, supported)).toBe(false);
+    expect(isNewerThanRange({ scriptVersion: "not-a-version" }, supported)).toBe(false);
+    expect(isNewerThanRange({ scriptVersion: "0.4.0", protocolVersion: 3 }, supported)).toBe(false);
+    expect(isNewerThanRange(null, supported)).toBe(false);
   });
 });
