@@ -11,6 +11,7 @@ type Props = {
   onForgetDevice: () => void;
   onConnect: () => void;
   onDisconnect: () => void;
+  onShowTour: () => void;
 };
 
 const CONNECTION_ANNOUNCEMENTS: Record<ConnectionStatus, string> = {
@@ -21,7 +22,7 @@ const CONNECTION_ANNOUNCEMENTS: Record<ConnectionStatus, string> = {
 };
 
 export default function AppHeader({
-  connectionStatus, announceConnection, sessionState, onForgetDevice, onConnect, onDisconnect
+  connectionStatus, announceConnection, sessionState, onForgetDevice, onConnect, onDisconnect, onShowTour
 }: Props) {
   const [announcement, setAnnouncement] = useState("");
   const previousStatus = useRef(connectionStatus);
@@ -66,6 +67,7 @@ export default function AppHeader({
         </button>
         <button className="button button-secondary" type="button" onClick={onDisconnect} disabled={connectionStatus === "disconnected"}>Disconnect</button>
         <button className="button button-secondary" type="button" onClick={onForgetDevice}>Forget</button>
+        <button className="button button-secondary" type="button" aria-label="Show the tour" title="Show the tour" onClick={onShowTour}>?</button>
         <ThemeToggle />
       </div>
     </header>

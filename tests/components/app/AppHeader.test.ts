@@ -21,6 +21,7 @@ describe('AppHeader', () => {
     vi.unstubAllGlobals();
   });
 
+  const onShowTour = vi.fn();
   const render = (connectionStatus: ConnectionStatus, announceConnection = true) => act(async () => root.render(createElement(AppHeader, {
     connectionStatus,
     announceConnection,
@@ -28,9 +29,17 @@ describe('AppHeader', () => {
     onForgetDevice: vi.fn(),
     onConnect: vi.fn(),
     onDisconnect: vi.fn(),
+    onShowTour,
   })));
 
   const announcement = () => container.querySelector('[role="status"]');
+
+  it('reopens the tour from the header ? button', async () => {
+    await render('disconnected');
+    const tourButton = container.querySelector<HTMLButtonElement>('button[aria-label="Show the tour"]')!;
+    await act(async () => tourButton.click());
+    expect(onShowTour).toHaveBeenCalledTimes(1);
+  });
 
   it('renders exactly one page-level heading for the brand', async () => {
     await render('disconnected');

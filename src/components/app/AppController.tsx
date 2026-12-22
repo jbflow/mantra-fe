@@ -25,6 +25,7 @@ import RemoteScriptDialog from "./RemoteScriptDialog";
 import { evaluateRemoteScript, isNewerThanRange, type RemoteScriptState } from "@/domains/compatibility/remoteScriptVersion";
 import { isPhone, readPhoneSignals } from "@/domains/device/phone";
 import { getStorage } from "@/domains/shared/storage";
+import { markTourSeen, shouldShowTour } from "@/domains/tour/tourState";
 
 /** Set once a compatible Remote Script has connected in this browser, so the first-visit install popup stops. */
 const REMOTE_SCRIPT_VERIFIED_KEY = "mantra.remoteScriptVerified";
@@ -55,6 +56,14 @@ export default function AppController() {
   const [phone, setPhone] = useState(false);
   useEffect(() => {
     setPhone(isPhone(readPhoneSignals()));
+  }, []);
+  const [tourOpen, setTourOpen] = useState(false);
+  useEffect(() => {
+    setTourOpen(shouldShowTour());
+  }, []);
+  const closeTour = useCallback(() => {
+    markTourSeen();
+    setTourOpen(false);
   }, []);
   useAnnouncements(feedback.emit, errorState);
 
@@ -128,6 +137,7 @@ export default function AppController() {
           }}
           onConnect={() => void live.connect()}
           onDisconnect={live.disconnect}
+          onShowTour={() => setTourOpen(true)}
         />
       }
       browserNotice={<BrowserNotice />}
@@ -215,7 +225,7 @@ export default function AppController() {
       }
       activityFeed={<ActivityFeed activity={activity} />}
       feedbackRegion={<div ref={feedback.regionRef} className="visually-hidden" role="status" aria-live="polite" aria-atomic="true" />}
-      tour={<FirstVisitTour />}
+      tour={<FirstVisitTour open={tourOpen} onClose={closeTour} />}
     />
   );
 }
