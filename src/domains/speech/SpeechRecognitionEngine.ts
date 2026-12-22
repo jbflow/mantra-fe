@@ -8,6 +8,15 @@ export const WHISPER_MODELS = [
     id: 'Xenova/whisper-small.en',
     revision: 'fa16a75f5d91e83ecb6a2ccb690f14d91ef00ca4',
     label: 'Small (English)',
+    download: '~0.25–1 GB',
+    hardware: 'runs on most laptops',
+  },
+  {
+    id: 'Xenova/whisper-medium.en',
+    revision: '4fbcf6e6deb6b1af698e6925bfe00730bd4be715',
+    label: 'Medium (English)',
+    download: '~0.8–5 GB',
+    hardware: '8 GB+ RAM, GPU recommended',
   },
 ] as const;
 

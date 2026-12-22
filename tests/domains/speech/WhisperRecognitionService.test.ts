@@ -130,6 +130,19 @@ describe('WhisperRecognitionService', () => {
     );
   });
 
+  it('loads each model at its own pinned revision', async () => {
+    pipelineMock.mockResolvedValue(async () => ({ text: '' }));
+    const service = new WhisperRecognitionService({ model: 'Xenova/whisper-medium.en' });
+
+    await service.initialize();
+
+    expect(pipelineMock).toHaveBeenCalledWith(
+      'automatic-speech-recognition',
+      'Xenova/whisper-medium.en',
+      expect.objectContaining({ revision: '4fbcf6e6deb6b1af698e6925bfe00730bd4be715' })
+    );
+  });
+
   it('returns to ready for a silent wake capture or an empty transcription', async () => {
     vi.useFakeTimers();
     const processor = {
