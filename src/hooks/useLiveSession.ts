@@ -70,8 +70,13 @@ export const useLiveSession = ({ enabled, engine, report, onFeedback }: Options)
     });
     session.start();
     sessionRef.current = session;
-    void session.ensureConnected();
+    // Only a remembered pairing connects on load; a first visit waits for the user to press Connect.
+    let active = true;
+    void socket.hasRememberedDevice().then((paired) => {
+      if (active && paired) void session.ensureConnected();
+    });
     return () => {
+      active = false;
       session.dispose();
       if (sessionRef.current === session) sessionRef.current = null;
     };

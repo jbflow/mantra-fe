@@ -24,6 +24,8 @@ type Events = {
 
 const AUTH_VERSION = 2;
 const AUTH_TIMEOUT_MS = 5_000;
+// Each sweep tries every port in the range once, so this is how many full passes happen before giving up.
+const CONNECT_SWEEPS = 3;
 const HEX_64 = /^[0-9a-f]{64}$/;
 /** Matches the six-digit code Ableton Live shows for pairing. */
 export const PAIRING_CODE_PATTERN = /^\d{6}$/u;
@@ -38,6 +40,8 @@ export class DawSocket {
   private emitter = new TinyEmitter<Events>();
   private retryTimer?: ReturnType<typeof setTimeout>;
   private stopped = true;
+  // Failed attempts since the last successful connection or manual connect; capped so a missing Live stops retrying.
+  private failedAttempts = 0;
   private authenticated = false;
   private authenticationRequestSent = false;
   private awaitingPairingCode = false;
@@ -99,9 +103,19 @@ export class DawSocket {
         });
       }
     } else if (!this.ws && this.retryTimer === undefined) {
+      this.failedAttempts = 0;
       this.open();
     }
     return this.connectionPromise;
+  }
+
+  /** Whether this browser holds a remembered Live pairing, so a connection can be made without a code. */
+  async hasRememberedDevice(): Promise<boolean> {
+    try {
+      return (await this.credentialStore.load()) !== undefined;
+    } catch {
+      return false;
+    }
   }
 
   /** Stop reconnecting and close the current connection. */
@@ -334,6 +348,7 @@ export class DawSocket {
       this.authenticated = true;
       this.awaitingPairingCode = false;
       this.authenticationRequestSent = false;
+      this.failedAttempts = 0;
       this.clearAuthTimer();
       this.emitter.emit("connected", undefined);
       this.pendingConnection?.resolve();
@@ -397,10 +412,18 @@ export class DawSocket {
   }
 
   /**
-   * Rotate to the next port and schedule a reconnect after `retryMs`.
+   * Rotate to the next port and schedule a reconnect after `retryMs`, or stop once the sweeps are used up.
    */
   private rotatePortAndRetry(rotate = true) {
     if (this.stopped || this.retryTimer !== undefined) return;
+    this.failedAttempts += 1;
+    if (this.failedAttempts >= CONNECT_SWEEPS * (this.endPort - this.startPort + 1)) {
+      this.stopped = true;
+      const error = new Error("Could not reach Ableton Live. Open Live with the Mantra Remote Script enabled, then connect again.");
+      this.emitter.emit("error", error);
+      this.rejectPendingConnection(error);
+      return;
+    }
     if (rotate) this.port = this.port < this.endPort ? this.port + 1 : this.startPort;
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;

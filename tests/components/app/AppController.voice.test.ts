@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RecognitionInput } from "mantra-engine";
 import { createAppControllerHarness } from "./testSupport/appControllerHarness";
-import { emptyState, MockWebSocket, resetAppControllerMocks, speech, tts, wake, whisper } from "./testSupport/appControllerMocks";
+import { emptyState, MockWebSocket, rememberPairedDevice, resetAppControllerMocks, speech, tts, wake, whisper } from "./testSupport/appControllerMocks";
 
 vi.mock("@/domains/speech/RecognitionService", () => ({
   RecognitionService: class {
@@ -64,7 +64,7 @@ import AppController from "@/components/app/AppController";
 describe("AppController - voice and connection lifecycle", () => {
   let container: HTMLDivElement;
   let root: Root;
-  const { mount, toggle, say, enterPairingCode } =
+  const { mount, connect, toggle, say, enterPairingCode } =
     createAppControllerHarness(() => container, () => root);
 
   beforeEach(() => {
@@ -178,6 +178,7 @@ describe("AppController - voice and connection lifecycle", () => {
   it("restores independent startup preferences and respects manual overrides", async () => {
     window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ autoConnect: true, autoListen: true }));
     await act(async () => root.render(createElement(StrictMode, null, createElement(AppController))));
+    await connect();
     expect(MockWebSocket.instances).toHaveLength(1);
     expect(wake.instances).toHaveLength(1);
     const detector = wake.instances[0];
@@ -207,7 +208,14 @@ describe("AppController - voice and connection lifecycle", () => {
     expect(wake.instances).toHaveLength(2);
   });
 
+  it("connects on load only when this browser is already paired", async () => {
+    await mount();
+    expect(MockWebSocket.instances).toHaveLength(0);
+    expect(container.querySelector(".topbar-status")?.textContent).toContain("disconnected");
+  });
+
   it("connects automatically without changing the wake-word preference", async () => {
+    await rememberPairedDevice();
     await mount();
     const connections = MockWebSocket.instances.length;
     expect(connections).toBeGreaterThan(0);
@@ -223,8 +231,8 @@ describe("AppController - voice and connection lifecycle", () => {
   it("retries an unavailable Live connection and waits for a new snapshot", async () => {
     vi.useFakeTimers();
     try {
-      window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ autoConnect: true }));
       await mount();
+      await connect();
       const initialCount = MockWebSocket.instances.length;
       const first = MockWebSocket.instances.at(-1)!;
       await act(async () => first.close());
@@ -313,6 +321,7 @@ describe("AppController - voice and connection lifecycle", () => {
       engineUrl: "ws://192.168.1.2:4321", autoConnect: false, rememberDevice: false
     }));
     await act(async () => root.render(createElement(AppController)));
+    await connect();
     const initial = MockWebSocket.instances.at(-1)!;
     expect(initial.url).toBe("ws://localhost:39031");
     expect(container.querySelector("#engine-url")).toBeNull();
@@ -347,6 +356,7 @@ describe("AppController - voice and connection lifecycle", () => {
   it("keeps the pairing popup open with the rejection and reconnects on Try again", async () => {
     window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ autoConnect: true, rememberDevice: false }));
     await mount();
+    await connect();
     const first = MockWebSocket.instances.at(-1)!;
     await act(async () => first.open(false));
     expect(container.querySelector<HTMLDialogElement>("dialog")?.open).toBe(true);

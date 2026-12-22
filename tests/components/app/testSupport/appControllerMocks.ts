@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 import type { RecognitionInput } from "mantra-engine";
-import { IndexedDbDeviceCredentialStore, type DeviceCredential } from "@/domains/websocket/DeviceCredentials";
+import { createDeviceCredential, IndexedDbDeviceCredentialStore, type DeviceCredential } from "@/domains/websocket/DeviceCredentials";
 
 /**
  * Shared fakes for `AppController`'s speech/TTS dependencies and the Ableton WebSocket, used by
@@ -153,12 +153,19 @@ export class MockWebSocket {
   }
 }
 
+let storedCredential: DeviceCredential | undefined;
+
+/** Marks this browser as already paired, so the next mount connects on load. */
+export async function rememberPairedDevice() {
+  storedCredential = await createDeviceCredential();
+}
+
 /** Clears accumulated mock state between tests; call from each file's own `beforeEach`. */
 export function resetAppControllerMocks() {
-  let credential: DeviceCredential | undefined;
-  vi.spyOn(IndexedDbDeviceCredentialStore.prototype, "load").mockImplementation(async () => credential);
-  vi.spyOn(IndexedDbDeviceCredentialStore.prototype, "save").mockImplementation(async (value) => { credential = value; });
-  vi.spyOn(IndexedDbDeviceCredentialStore.prototype, "clear").mockImplementation(async () => { credential = undefined; });
+  storedCredential = undefined;
+  vi.spyOn(IndexedDbDeviceCredentialStore.prototype, "load").mockImplementation(async () => storedCredential);
+  vi.spyOn(IndexedDbDeviceCredentialStore.prototype, "save").mockImplementation(async (value) => { storedCredential = value; });
+  vi.spyOn(IndexedDbDeviceCredentialStore.prototype, "clear").mockImplementation(async () => { storedCredential = undefined; });
   const storage = window.localStorage;
   const setItem = storage.setItem.bind(storage);
   storage.setItem = (key: string, value: string) => {

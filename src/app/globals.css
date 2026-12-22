@@ -168,6 +168,8 @@ a:focus-visible {
 .heading-with-tip h2 { margin: 0; }
 .field-label { display: flex; flex-direction: column; gap: var(--space-2); margin: 13px 0; color: var(--muted); font-size: var(--font-size-caption); font-weight: 650; }
 .field-label input,.field-label select,.control-section > select { width: 100%; min-width: 0; height: var(--control-height-field); padding: 0 10px; border: 1px solid var(--control-border); border-radius: var(--radius-md); background-color: var(--surface); color: var(--ink); }
+/* Keeps the native dropdown arrow clear of the right edge; selects only, so text inputs are unaffected. */
+.field-label select,.control-section > select { padding-right: 32px; }
 .speak-button { width: 100%; min-height: 70px; display: flex; align-items: center; justify-content: center; gap: var(--space-3); margin-top: var(--space-4); border: 1px solid var(--green-border); border-radius: var(--radius-lg); background: var(--green-soft); color: var(--green); font-weight: 700; cursor: pointer; transition: background-color 140ms ease, transform 140ms ease; }
 .speak-button:hover { background: var(--green-soft-hover); }
 .speak-button:active { transform: translateY(1px); }
@@ -177,7 +179,7 @@ a:focus-visible {
 .voice-status { min-height: 20px; margin: var(--space-2) 0 var(--space-3); color: var(--muted); text-align: center; font-size: var(--font-size-caption); }
 .toggle-label { display: flex; align-items: center; gap: 9px; color: var(--ink); font-size: var(--font-size-body-small); font-weight: 560; }
 .toggle-label input { width: 16px; height: 16px; accent-color: var(--green); }
-.wake-toggle { padding: var(--space-4) 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.toggle-group { display: flex; flex-direction: column; gap: var(--space-3); margin: var(--space-4) 0; }
 .toggle-row { display: flex; align-items: center; gap: var(--space-2); }
 .theme-toggle { width: 44px; height: 44px; flex: none; display: inline-grid; place-items: center; padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-round); background: var(--surface); cursor: pointer; transition: transform 400ms ease-in-out; }
 .theme-toggle svg { width: 28px; height: 28px; }
@@ -190,7 +192,7 @@ a:focus-visible {
 .info-tip-bubble::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 12px; }
 
 .speak-toggle { padding: 12px 0 0; }
-.transcript-box { min-height: 80px; padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-muted); }
+.transcript-box { min-height: 80px; margin-top: var(--space-4); padding: var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-muted); }
 .transcript-box p { min-height: 22px; margin: 6px 0 0; color: var(--ink); overflow-wrap: anywhere; }
 .typed-command-form { margin-top: var(--space-3); }
 .typed-command-form .field-label { margin-bottom: 6px; }
