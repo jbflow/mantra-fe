@@ -3,9 +3,9 @@
     "range": ">=0.4.0 <0.5.0",
     "protocolVersion": 2,
     "package": {
-      "version": "0.4.0",
-      "url": "/downloads/mantra-remote-script-0.4.0.zip",
-      "sha256": "37d0f99b4fd4d7726c8914f3253791e374fbdebe72ec2689a94ea15082591f67"
+      "version": "0.4.1",
+      "url": "/downloads/mantra-remote-script-0.4.1.zip",
+      "sha256": "2b15d2390f00b2e54a087eec6399436f37678f5f53c511bb97f4652c0f9f3fcb"
     }
   },
   "engine": "0.2.0-beta.1",
