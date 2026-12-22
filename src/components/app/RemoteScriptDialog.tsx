@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import manifest from "@/domains/compatibility/compatibility.json";
 import type { RemoteScriptState } from "@/domains/compatibility/remoteScriptVersion";
 import {
@@ -26,11 +26,15 @@ type Phase =
 
 const pkg = manifest.remoteScript.package;
 
+/** The picker capability never changes during a page's lifetime, so there is nothing to subscribe to. */
+const subscribeNothing = () => () => undefined;
+
 /** Installs or updates the Mantra Remote Script in Ableton Live's Remote Scripts folder. */
 export default function RemoteScriptDialog({ open, state, reportedVersion, onClose }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
-  const pickerAvailable = canPickFolder();
+  // Server render has no `window`, so it uses the fallback copy; the client switches to the picker after hydration.
+  const pickerAvailable = useSyncExternalStore(subscribeNothing, canPickFolder, () => false);
   const busy = phase.kind === "working";
 
   useEffect(() => {

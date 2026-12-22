@@ -45,19 +45,30 @@ export default function AppController() {
   const [scriptDialogOpen, setScriptDialogOpen] = useState(false);
   useAnnouncements(feedback.emit, errorState, live.status);
 
-  // The install popup opens on the first visit, and again when a connected script is outdated or incompatible.
-  // The first-visit flag is only set once a compatible script connects, so the popup returns until the script works.
+  // The install popup opens in two cases only:
+  // - first visit, when the first connection attempt fails and no script has reported in;
+  // - the frontend needs a newer script than the one Live is running (`outdated`).
+  // An `incompatible` script is not prompted for, because the fix is updating Mantra rather than the script.
+  // The first-visit flag is only set once a compatible script connects, so the first-visit prompt returns until it works.
+  const firstVisitPromptShown = useRef(false);
+  const connectionAttempted = useRef(false);
   useEffect(() => {
-    if (!getStorage().getItem(REMOTE_SCRIPT_VERIFIED_KEY)) setScriptDialogOpen(true);
-  }, []);
+    // The session starts as `disconnected` before auto-connect begins, so only a status after an attempt counts.
+    if (live.status === "connecting" || live.status === "connected") connectionAttempted.current = true;
+    if (!connectionAttempted.current || firstVisitPromptShown.current || getStorage().getItem(REMOTE_SCRIPT_VERIFIED_KEY)) return;
+    if ((live.status === "error" || live.status === "disconnected") && scriptState === "unknown") {
+      firstVisitPromptShown.current = true;
+      setScriptDialogOpen(true);
+    }
+  }, [live.status, scriptState]);
   useEffect(() => {
     if (scriptState === "compatible") {
       getStorage().setItem(REMOTE_SCRIPT_VERIFIED_KEY, "true");
       setScriptDialogOpen(false);
-    } else if (scriptState !== "unknown") {
+    } else if (scriptState === "outdated") {
       setScriptDialogOpen(true);
     }
-  }, [scriptState, live.scriptInfo]);
+  }, [scriptState]);
 
   // MIDI triggers capture, and capture is started by the voice pipeline, which in turn depends on MIDI
   // output for workflows; the ref breaks that cycle.
