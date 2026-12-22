@@ -135,6 +135,12 @@ a:focus-visible {
 .toggle-label { display: flex; align-items: center; gap: 9px; color: var(--ink); font-size: var(--font-size-body-small); font-weight: 560; }
 .toggle-label input { width: 16px; height: 16px; accent-color: var(--green); }
 .wake-toggle { padding: var(--space-3) 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.toggle-row { display: flex; align-items: center; gap: 6px; }
+.info-tip { position: relative; display: inline-flex; flex: none; align-self: flex-start; }
+select + .info-tip { margin-top: 6px; }
+.info-tip-trigger { width: 24px; height: 24px; padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-round); background: var(--surface); color: var(--ink); font-size: var(--font-size-body-small); font-weight: 700; line-height: 1; cursor: help; }
+.info-tip-trigger:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.info-tip-bubble { position: absolute; z-index: 20; bottom: calc(100% + 8px); left: 0; width: max-content; max-width: 240px; padding: 8px 10px; border-radius: var(--radius-md); background: var(--ink); color: var(--surface); font-size: var(--font-size-body-small); font-weight: 450; line-height: 1.4; box-shadow: var(--shadow); }
 .speak-toggle { padding: 12px 0 0; }
 .transcript-box { min-height: 80px; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-muted); }
 .transcript-box p { min-height: 22px; margin: 6px 0 0; color: var(--ink); overflow-wrap: anywhere; }
