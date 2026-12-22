@@ -36,7 +36,7 @@ describe('AppHeader', () => {
 
   it('reopens the tour from the header ? button', async () => {
     await render('disconnected');
-    const tourButton = container.querySelector<HTMLButtonElement>('button[aria-label="Show the tour"]')!;
+    const tourButton = container.querySelector<HTMLButtonElement>('button[aria-label="More about the welcome tour"]')!;
     await act(async () => tourButton.click());
     expect(onShowTour).toHaveBeenCalledTimes(1);
   });

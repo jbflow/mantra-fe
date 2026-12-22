@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ConnectionStatus } from "@/domains/session/types";
 import type { DawSessionState } from "@/domains/websocket";
+import InfoTip from "@/components/shared/InfoTip";
 import ThemeToggle from "./ThemeToggle";
 
 type Props = {
@@ -36,12 +37,14 @@ export default function AppHeader({
 
   return (
     <header className="topbar">
-      <h1>
-        <a className="brand-lockup" href="#main" aria-label="Music Mantra home">
-          <span className="brand-mark" aria-hidden="true">M</span>
-          <span className="brand-name">Music Mantra</span>
-        </a>
-      </h1>
+      <div className="brand-group">
+        <h1>
+          <a className="brand-lockup" href="#main" aria-label="Music Mantra home">
+            <span className="brand-name">Music Mantra</span>
+          </a>
+        </h1>
+        <InfoTip id="header-tour-tip" label="the welcome tour" text="Reopen the welcome tour." onClick={onShowTour} />
+      </div>
       <div className="topbar-status">
         <span className={`status-dot status-${connectionStatus}`} aria-hidden="true" />
         <span>ABLETON</span>
@@ -67,7 +70,6 @@ export default function AppHeader({
         </button>
         <button className="button button-secondary" type="button" onClick={onDisconnect} disabled={connectionStatus === "disconnected"}>Disconnect</button>
         <button className="button button-secondary" type="button" onClick={onForgetDevice}>Forget</button>
-        <button className="button button-secondary" type="button" aria-label="Show the tour" title="Show the tour" onClick={onShowTour}>?</button>
         <ThemeToggle />
       </div>
     </header>

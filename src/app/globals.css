@@ -142,8 +142,8 @@ a:focus-visible {
 
 .app-shell { min-height: 100vh; display: flex; flex-direction: column; }
 .topbar { height: 72px; display: flex; align-items: center; gap: var(--space-6); padding: 0 var(--space-7); background: var(--surface); border-bottom: 1px solid var(--line); }
-.brand-lockup { display: flex; align-items: center; gap: 11px; color: var(--ink); text-decoration: none; min-width: 220px; }
-.brand-mark { width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--radius-lg); color: var(--surface); background: var(--green); font-size: var(--font-size-section); font-weight: 750; }
+.brand-group { display: flex; align-items: center; gap: var(--space-2); }
+.brand-lockup { display: flex; align-items: center; color: var(--ink); text-decoration: none; }
 .brand-name { font-size: var(--font-size-section); font-weight: 720; letter-spacing: 0; }
 .topbar-status { display: flex; align-items: center; gap: var(--space-2); padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); color: var(--muted); font-size: var(--font-size-meta); font-weight: 700; letter-spacing: 0.08em; }
 .topbar-status strong { color: var(--ink); font-size: var(--font-size-caption); letter-spacing: 0; text-transform: capitalize; }
@@ -328,7 +328,7 @@ a:focus-visible {
 @media (max-width: 760px) {
   :root { --control-height: 44px; --control-height-field: 44px; --control-height-large: 44px; }
   .topbar { height: auto; min-height: 64px; flex-wrap: wrap; gap: 10px; padding: 12px 14px; }
-  .brand-lockup { min-width: 0; min-height: 44px; margin-right: auto; }
+  .brand-group { min-height: 44px; margin-right: auto; }
   .topbar-status { order: 2; }
   .endpoint-control { width: 100%; order: 3; margin: 0; }
   .app-main { display: flex; flex-direction: column; padding: 10px; }
