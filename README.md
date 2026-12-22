@@ -9,10 +9,10 @@ sends validated MIP intents to the Ableton Remote Script over a localhost WebSoc
 The hosted app is at [mantra.taoflowaudio.com](https://mantra.taoflowaudio.com). End-user setup is
 documented in the central Mantra guides:
 
-- [Install the Remote Script](https://github.com/jbflow/mantra-docs/blob/main/docs/INSTALLATION.md)
-- [Get started](https://github.com/jbflow/mantra-docs/blob/main/docs/GETTING_STARTED.md)
-- [Connect Ableton Live](https://github.com/jbflow/mantra-docs/blob/main/docs/ABLETON_LIVE.md)
-- [Troubleshooting](https://github.com/jbflow/mantra-docs/blob/main/docs/TROUBLESHOOTING.md)
+- [Install the Remote Script](https://github.com/jbflow/mantra/blob/dev/docs/INSTALLATION.md)
+- [Get started](https://github.com/jbflow/mantra/blob/dev/docs/GETTING_STARTED.md)
+- [Connect Ableton Live](https://github.com/jbflow/mantra/blob/dev/docs/ABLETON_LIVE.md)
+- [Troubleshooting](https://github.com/jbflow/mantra/blob/dev/docs/TROUBLESHOOTING.md)
 
 ### Install or update the Remote Script from the app
 
@@ -65,8 +65,8 @@ supports one active connection: a new authenticated connection replaces the prev
 - The Remote Script listens on the first available localhost port from `39031` through `39038`.
 
 For architecture, speech privacy, and network/download details, see the central
-[architecture guide](https://github.com/jbflow/mantra-docs/blob/main/docs/ARCHITECTURE.md) and
-[ecosystem reference](https://github.com/jbflow/mantra-docs/blob/main/docs/ECOSYSTEM.md).
+[architecture guide](https://github.com/jbflow/mantra/blob/dev/docs/ARCHITECTURE.md) and
+[ecosystem reference](https://github.com/jbflow/mantra/blob/dev/docs/ECOSYSTEM.md).
 
 ## Develop
 
@@ -96,7 +96,7 @@ fetch and the Git dependencies pinned in the lockfile. The `npm run lint` script
 which is not supported by the checked-in Next.js version.
 
 For the sibling repository layout and cross-component test pipeline, see the
-[contributor guide](https://github.com/jbflow/mantra-docs/blob/main/docs/CONTRIBUTING.md) and
+[contributor guide](https://github.com/jbflow/mantra/blob/dev/docs/CONTRIBUTING.md) and
 [mantra-docker README](https://github.com/jbflow/mantra-docker/blob/main/README.md). Mock-based
 tests do not replace testing the Remote Script in a real Ableton Live installation.
 
