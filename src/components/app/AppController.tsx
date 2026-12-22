@@ -43,7 +43,7 @@ export default function AppController() {
   });
   const scriptState = evaluateRemoteScript(live.scriptInfo);
   const [scriptDialogOpen, setScriptDialogOpen] = useState(false);
-  useAnnouncements(feedback.emit, errorState, live.status);
+  useAnnouncements(feedback.emit, errorState);
 
   // The install popup opens in two cases only:
   // - first visit, when the first connection attempt fails and no script has reported in;
@@ -104,6 +104,7 @@ export default function AppController() {
       header={
         <AppHeader
           connectionStatus={live.status}
+          announceConnection={preferences.feedbackLevel !== "none" && preferences.feedbackDelivery === "aria"}
           sessionState={live.sessionState}
           onForgetDevice={() => {
             void live.forgetDevice()?.then(() =>

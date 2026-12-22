@@ -23,10 +23,10 @@ export default function ActionRow({ action, index, isLast, midiOutputs, onUpdate
         <div className="action-title">
           <span className={`action-kind ${isMidi ? "action-kind-midi" : "action-kind-text"}`}>{isMidi ? "MIDI" : "MIP TEXT"}</span>
           <div className="action-controls">
-            <button className="icon-button" type="button" aria-label={`Move action ${number} up`} disabled={index === 0} onClick={() => onMove(-1)}>↑</button>
-            <button className="icon-button" type="button" aria-label={`Move action ${number} down`} disabled={isLast} onClick={() => onMove(1)}>↓</button>
-            <button className="icon-button" type="button" aria-label={`Duplicate action ${number}`} onClick={onDuplicate}>⧉</button>
-            <button className="icon-button icon-button-danger" type="button" aria-label={`Delete action ${number}`} onClick={onDelete}>×</button>
+            <button className="icon-button" type="button" data-control="up" aria-label={`Move action ${number} up`} disabled={index === 0} onClick={() => onMove(-1)}>↑</button>
+            <button className="icon-button" type="button" data-control="down" aria-label={`Move action ${number} down`} disabled={isLast} onClick={() => onMove(1)}>↓</button>
+            <button className="icon-button" type="button" data-control="duplicate" aria-label={`Duplicate action ${number}`} onClick={onDuplicate}>⧉</button>
+            <button className="icon-button icon-button-danger" type="button" data-control="delete" aria-label={`Delete action ${number}`} onClick={onDelete}>×</button>
           </div>
         </div>
         {action.type === "text" ? (

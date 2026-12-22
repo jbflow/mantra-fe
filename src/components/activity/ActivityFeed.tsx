@@ -1,14 +1,43 @@
+import { useEffect, useRef, useState } from "react";
 import type { ActivityItem } from "@/domains/activity";
 
 type Props = { activity: ActivityItem[] };
 
+const ANNOUNCE_DELAY_MS = 1500;
+
 export default function ActivityFeed({ activity }: Props) {
+  const [announcement, setAnnouncement] = useState("");
+  const knownIds = useRef(new Set(activity.map((item) => item.id)));
+  const pendingLabels = useRef<string[]>([]);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const fresh = activity.filter((item) => !knownIds.current.has(item.id));
+    knownIds.current = new Set(activity.map((item) => item.id));
+    if (fresh.length === 0) return;
+
+    pendingLabels.current.push(...fresh.map((item) => item.label).reverse());
+    if (timer.current !== null) return;
+    timer.current = setTimeout(() => {
+      const labels = pendingLabels.current;
+      pendingLabels.current = [];
+      timer.current = null;
+      const latest = labels[labels.length - 1];
+      setAnnouncement(labels.length === 1 ? latest : `${labels.length} new events. Latest: ${latest}`);
+    }, ANNOUNCE_DELAY_MS);
+  }, [activity]);
+
+  useEffect(() => () => {
+    if (timer.current !== null) clearTimeout(timer.current);
+  }, []);
+
   return (
     <section className="activity-panel" aria-labelledby="activity-heading">
       <div className="panel-heading activity-heading">
         <div><p className="eyebrow">03 / LIVE FEED</p><h2 id="activity-heading">Activity</h2></div>
         <span className="activity-count">{activity.length} events</span>
       </div>
+      <div className="visually-hidden" role="status" aria-live="polite">{announcement}</div>
       {activity.length === 0 ? (
         <p className="quiet-copy">Engine acknowledgements and workflow dispatches will appear here.</p>
       ) : (

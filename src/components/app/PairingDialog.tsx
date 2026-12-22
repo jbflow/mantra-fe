@@ -14,7 +14,10 @@ type Props = {
 /** Modal prompt for the six-digit code Ableton Live shows before this browser is remembered. */
 export default function PairingDialog({ pairing, onSubmit, onRetry, onCancel }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const [code, setCode] = useState("");
+
   const open = pairing !== null;
   const failed = pairing?.error !== undefined;
   const submitting = pairing?.submitting === true && !failed;
@@ -26,6 +29,12 @@ export default function PairingDialog({ pairing, onSubmit, onRetry, onCancel }: 
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
   }, [open]);
+
+  // The Pair button and code field are unmounted while submitting or after a failure, which would drop focus.
+  useEffect(() => {
+    if (submitting) cancelRef.current?.focus();
+    else if (failed) retryRef.current?.focus();
+  }, [submitting, failed]);
 
   return (
     <dialog
@@ -80,13 +89,13 @@ export default function PairingDialog({ pairing, onSubmit, onRetry, onCancel }: 
           )}
           <div className="pairing-actions">
             {failed ? (
-              <button className="button button-dark" type="button" onClick={onRetry}>Try again</button>
+              <button ref={retryRef} className="button button-dark" type="button" onClick={onRetry}>Try again</button>
             ) : submitting ? null : (
               <button className="button button-dark" type="submit" disabled={!PAIRING_CODE_PATTERN.test(code)}>
                 Pair
               </button>
             )}
-            <button className="button button-secondary" type="button" onClick={onCancel}>Cancel</button>
+            <button ref={cancelRef} className="button button-secondary" type="button" onClick={onCancel}>Cancel</button>
           </div>
         </form>
       )}

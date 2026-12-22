@@ -47,4 +47,14 @@ describe("PairingDialog", () => {
     expect(container.querySelector(".pairing-progress")).toBeNull();
     expect(container.querySelector(".pairing-error")?.textContent).toContain("rejected");
   });
+
+  it("moves focus to Cancel while Live checks the code, since the Pair button is removed", async () => {
+    await render({ expiresIn: 30, submitting: true });
+    expect(document.activeElement?.textContent).toBe("Cancel");
+  });
+
+  it("moves focus to Try again when Live rejects the code", async () => {
+    await render({ expiresIn: 30, submitting: true, error: "Ableton Live rejected the pairing code" });
+    expect(document.activeElement?.textContent).toBe("Try again");
+  });
 });

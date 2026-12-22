@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FeedbackService, type FeedbackDelivery, type FeedbackEvent, type FeedbackLevel } from "@/domains/speech/FeedbackService";
 import { TtsService } from "@/domains/speech/TtsService";
-import type { ConnectionStatus } from "@/domains/session/types";
 import type { ErrorState } from "./useReport";
 
 /** Owns the spoken/ARIA feedback service. Attach `regionRef` to the live region that receives announcements. */
@@ -41,34 +40,14 @@ export const useFeedback = (
   return { regionRef, emit, speechOutputSupported };
 };
 
-/** Announces new errors and connection transitions through the feedback service. */
-export const useAnnouncements = (
-  emit: (event: FeedbackEvent) => void,
-  errorState: ErrorState,
-  connectionStatus: ConnectionStatus
-) => {
-  const previousConnection = useRef<ConnectionStatus>("disconnected");
-
+/**
+ * Announces new errors through the feedback service. Connection transitions are announced by AppHeader's
+ * status region, so they are not emitted here (that would duplicate them for ARIA users).
+ */
+export const useAnnouncements = (emit: (event: FeedbackEvent) => void, errorState: ErrorState) => {
   useEffect(() => {
     if (errorState.message && !errorState.announced) emit({ type: "error", message: errorState.message });
     // Only a new error object should be announced, not a change of `emit`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [errorState]);
-
-  useEffect(() => {
-    const previous = previousConnection.current;
-    previousConnection.current = connectionStatus;
-    if (connectionStatus === previous) return;
-    if (connectionStatus === "connected") {
-      emit({ type: "connection", status: "connected" });
-    } else if (connectionStatus === "connecting" && previous === "connected") {
-      emit({ type: "connection", status: "reconnecting" });
-    } else if (connectionStatus === "disconnected" && previous !== "disconnected") {
-      emit({ type: "connection", status: "disconnected" });
-    } else if (connectionStatus === "error") {
-      emit({ type: "connection", status: "failed" });
-    }
-    // Transitions are driven by the status alone.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connectionStatus]);
 };

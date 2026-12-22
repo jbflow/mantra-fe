@@ -24,7 +24,7 @@ export default function AppLayout({
         <aside className="control-rail" aria-label="Voice and device controls">
           {voicePanel}
           {midiPanel}
-          {error && <div className="error-banner" role="group" aria-label="Error">{error}</div>}
+          {error && <div className="error-banner" role="alert">{error}</div>}
         </aside>
         <section className="main-column">
           {workflowBuilder}
