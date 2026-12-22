@@ -63,7 +63,7 @@ vi.mock("@/domains/speech/TtsService", () => ({
 describe("AppController - Live session state", () => {
   let container: HTMLDivElement;
   let root: Root;
-  const { mount, say, typeCommand, enterPairingCode } =
+  const { mount, connect, say, typeCommand, enterPairingCode } =
     createAppControllerHarness(() => container, () => root);
 
   beforeEach(() => {
@@ -477,8 +477,9 @@ describe("AppController - Live session state", () => {
   });
 
   it("opens the first-visit tour only after the install prompt has been closed", async () => {
-    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ autoConnect: true, rememberDevice: false }));
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ rememberDevice: false }));
     await mount();
+    await connect();
     const socket = MockWebSocket.instances.at(-1)!;
     await act(async () => socket.open(false));
     socket.authError = "invalid_code";

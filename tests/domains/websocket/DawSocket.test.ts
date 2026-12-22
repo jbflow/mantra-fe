@@ -242,6 +242,22 @@ describe("DawSocket device authentication", () => {
     expect(failed).not.toHaveBeenCalled();
   });
 
+  it("tries each port in a sweep back to back, pausing only between sweeps, then stops", async () => {
+    vi.useFakeTimers();
+    socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, "123456", false, store);
+    const outcome = socket.connect().then(() => undefined, (error: Error) => error);
+    for (let attempt = 0; attempt < 24; attempt++) {
+      MockWebSocket.instances.at(-1)!.$close(1006, "connection refused");
+      // Only the pause after each sweep is retryMs; the ports within a sweep are tried back to back.
+      vi.advanceTimersByTime(attempt % 8 === 7 ? 1_000 : 1);
+      if (attempt === 6) expect(MockWebSocket.instances).toHaveLength(8);
+    }
+    expect(MockWebSocket.instances).toHaveLength(24);
+    vi.advanceTimersByTime(60_000);
+    expect(MockWebSocket.instances).toHaveLength(24);
+    expect((await outcome)?.message).toContain("Could not reach Ableton Live");
+  });
+
   it("does not repeatedly submit a rejected pairing code", async () => {
     vi.useFakeTimers();
     socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, "123456", false, store);

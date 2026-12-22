@@ -26,8 +26,16 @@ export const createAppControllerHarness = (getContainer: () => HTMLDivElement, g
     await act(async () => pairing.form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
   };
 
+  /** First visits no longer connect on load, so press the header Connect button when no socket exists yet. */
+  const connectIfNeeded = async () => {
+    if (MockWebSocket.instances.length > 0) return;
+    const connect = Array.from(getContainer().querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Connect");
+    if (connect) await act(async () => connect.click());
+  };
+
   /** Opens the socket and pairs it if the popup is asking, so commands reach an authenticated connection. */
   const connectAndPair = async () => {
+    await connectIfNeeded();
     const socket = MockWebSocket.instances.at(-1);
     if (socket?.readyState === 0) await act(async () => socket.open());
     await enterPairingCode();
@@ -85,5 +93,5 @@ export const createAppControllerHarness = (getContainer: () => HTMLDivElement, g
     });
   };
 
-  return { mount, toggle, say, typeCommand, enterPairingCode, saveWorkflow, workflowEnvelope, completeStep };
+  return { mount, connect: connectIfNeeded, toggle, say, typeCommand, enterPairingCode, saveWorkflow, workflowEnvelope, completeStep };
 };
