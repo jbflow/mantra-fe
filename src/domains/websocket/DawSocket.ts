@@ -412,7 +412,8 @@ export class DawSocket {
   }
 
   /**
-   * Rotate to the next port and schedule a reconnect after `retryMs`, or stop once the sweeps are used up.
+   * Try the next port and schedule the next attempt, or stop once the sweeps are used up.
+   * Ports within one sweep are tried back to back; only the pause between sweeps waits `retryMs`.
    */
   private rotatePortAndRetry(rotate = true) {
     if (this.stopped || this.retryTimer !== undefined) return;
@@ -424,11 +425,15 @@ export class DawSocket {
       this.rejectPendingConnection(error);
       return;
     }
-    if (rotate) this.port = this.port < this.endPort ? this.port + 1 : this.startPort;
+    let delay = this.retryMs;
+    if (rotate) {
+      this.port = this.port < this.endPort ? this.port + 1 : this.startPort;
+      if (this.port !== this.startPort) delay = 0;
+    }
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
       this.open();
-    }, this.retryMs);
+    }, delay);
   }
 
   private rejectPendingConnection(error: Error) {
