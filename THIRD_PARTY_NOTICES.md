@@ -24,9 +24,10 @@ Before shipping any keyword that is not in that open-source set, confirm its ter
 
 ## Runtime downloads (not bundled)
 
-The Whisper speech model (`Xenova/whisper-small.en`, a conversion of OpenAI Whisper) is downloaded from
-Hugging Face at runtime when a user selects Local Whisper. The model weights are not included in this
-repository or the built app. Their terms are on the Hugging Face model card.
+The Whisper speech models (`Xenova/whisper-small.en` and `Xenova/whisper-medium.en`, conversions of
+OpenAI Whisper, Apache-2.0) are downloaded from Hugging Face at runtime when a user selects Local
+Whisper. The model weights are not included in this repository or the built app. Their terms are on
+the Hugging Face model cards.
 
 ## Apache License 2.0 text
 

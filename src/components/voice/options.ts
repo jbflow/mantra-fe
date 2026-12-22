@@ -21,7 +21,10 @@ export const ENGINE_OPTIONS: SelectOption<RecognitionEngineId>[] = [
   { value: "whisper", label: "Local Whisper" }
 ];
 
-export const WHISPER_MODEL_OPTIONS = WHISPER_MODELS.map((model) => ({ value: model.id, label: model.label }));
+export const WHISPER_MODEL_OPTIONS = WHISPER_MODELS.map((model) => ({
+  value: model.id,
+  label: `${model.label} · ${model.download} download · ${model.hardware}`
+}));
 
 export const FEEDBACK_LEVEL_OPTIONS: SelectOption<FeedbackLevel>[] = [
   { value: "none", label: "None" },
