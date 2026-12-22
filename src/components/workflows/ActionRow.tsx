@@ -18,7 +18,7 @@ export default function ActionRow({ action, index, isLast, midiOutputs, onUpdate
   const isMidi = action.type === "midi";
   return (
     <li className="action-row">
-      <div className="action-order" aria-label={`Action ${number}`}>{String(number).padStart(2, "0")}</div>
+      <div className="action-order" role="group" aria-label={`Action ${number}`}>{String(number).padStart(2, "0")}</div>
       <div className="action-content">
         <div className="action-title">
           <span className={`action-kind ${isMidi ? "action-kind-midi" : "action-kind-text"}`}>{isMidi ? "MIDI" : "MIP TEXT"}</span>

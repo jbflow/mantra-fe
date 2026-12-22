@@ -19,11 +19,13 @@ export default function AppLayout({
 }: Props) {
   return (
     <div className="app-shell">
+      <a className="skip-link" href="#main">Skip to controls</a>
       {header}
       {browserNotice}
+      {tour}
       {pairingDialog}
       {installDialog}
-      <main className="app-main" id="main">
+      <main className="app-main" id="main" tabIndex={-1}>
         <aside className="control-rail" aria-label="Voice and device controls">
           {voicePanel}
           {midiPanel}
@@ -35,7 +37,6 @@ export default function AppLayout({
         </section>
       </main>
       {feedbackRegion}
-      {tour}
       <footer className="app-footer"><span>MUSIC MANTRA</span><span>VOICE → MIP → WORKFLOW</span></footer>
     </div>
   );
