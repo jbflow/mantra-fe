@@ -96,7 +96,7 @@ const readText = async (root: FakeDirectory, path: string) => {
 
 const asHandle = (directory: FakeDirectory) => directory as unknown as FileSystemDirectoryHandle;
 
-const VERSION = "0.4.0";
+const VERSION = "0.5.0-beta";
 const scriptFiles = (version = VERSION): Record<string, string> => ({
   "Mantra/version.py": `__version__ = '${version}'\n`,
   "Mantra/__init__.py": "",
@@ -138,8 +138,8 @@ describe("unpackPackage", () => {
   });
 
   it("rejects a package whose version.py does not match the manifest", () => {
-    const { bytes, pkg } = buildPackage(scriptFiles("0.4.0"), "0.4.1");
-    expect(() => unpackPackage(bytes, pkg)).toThrow(/expected 0\.4\.1/u);
+    const { bytes, pkg } = buildPackage(scriptFiles("0.5.0-beta"), "0.5.0");
+    expect(() => unpackPackage(bytes, pkg)).toThrow(/expected 0\.5\.0/u);
   });
 });
 
@@ -155,9 +155,9 @@ describe("installRemoteScript", () => {
 
   it("refuses to replace a newer installed script", async () => {
     const { bytes, pkg } = buildPackage(scriptFiles());
-    const root = await createRemoteScriptsFolder({ "Mantra/version.py": "__version__ = '0.4.1'\n" });
+    const root = await createRemoteScriptsFolder({ "Mantra/version.py": "__version__ = '0.5.0'\n" });
     await expect(installRemoteScript(asHandle(root), pkg, unpackPackage(bytes, pkg))).rejects.toThrow(/Downgrades are refused/u);
-    expect(await readInstalledVersion(asHandle(root))).toBe("0.4.1");
+    expect(await readInstalledVersion(asHandle(root))).toBe("0.5.0");
   });
 
   it("replaces the previous Mantra folder and removes files the new version no longer ships", async () => {
