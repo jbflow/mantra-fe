@@ -1,0 +1,60 @@
+# Deploys the static Mantra web app to Cloudflare Pages.
+#
+# Pushes to `main` deploy to production. Pushes to `dev` deploy to the dev preview.
+# Runs can also be started by hand with workflow_dispatch from main or dev.
+#
+# Required repository secrets:
+#   CLOUDFLARE_API_TOKEN   API token with Cloudflare Pages edit permission.
+#   CLOUDFLARE_ACCOUNT_ID  Cloudflare account that owns the Pages project.
+#
+# Required repository variable:
+#   CF_PAGES_PROJECT       Name of the Cloudflare Pages project to deploy to.
+
+name: Deploy
+
+on:
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Allow public Git dependencies over HTTPS
+        run: |
+          git config --global --add url.https://github.com/.insteadOf ssh://git@github.com/
+          git config --global --add url.https://github.com/.insteadOf git@github.com:
+
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+      - name: Resolve Pages branch
+        id: target
+        run: |
+          case "$GITHUB_REF_NAME" in
+            main|dev) echo "branch=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT" ;;
+            *) echo "Deploys run only from main or dev, not $GITHUB_REF_NAME." >&2; exit 1 ;;
+          esac
+
+      - name: Deploy out/ to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy out --project-name=${{ vars.CF_PAGES_PROJECT }} --branch=${{ steps.target.outputs.branch }}
