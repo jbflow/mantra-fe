@@ -169,7 +169,7 @@ a:focus-visible {
 .field-label { display: flex; flex-direction: column; gap: var(--space-2); margin: 13px 0; color: var(--muted); font-size: var(--font-size-caption); font-weight: 650; }
 .field-label input,.field-label select,.control-section > select { width: 100%; min-width: 0; height: var(--control-height-field); padding: 0 10px; border: 1px solid var(--control-border); border-radius: var(--radius-md); background-color: var(--surface); color: var(--ink); }
 /* Keeps the native dropdown arrow clear of the right edge; selects only, so text inputs are unaffected. */
-.field-label select,.control-section > select { padding-right: 32px; }
+.field-label select,.control-section select { padding-right: 32px; }
 .speak-button { width: 100%; min-height: 70px; display: flex; align-items: center; justify-content: center; gap: var(--space-3); margin-top: var(--space-4); border: 1px solid var(--green-border); border-radius: var(--radius-lg); background: var(--green-soft); color: var(--green); font-weight: 700; cursor: pointer; transition: background-color 140ms ease, transform 140ms ease; }
 .speak-button:hover { background: var(--green-soft-hover); }
 .speak-button:active { transform: translateY(1px); }
