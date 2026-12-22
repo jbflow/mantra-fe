@@ -7,7 +7,7 @@ import {
 
 export const PREFERENCES_STORAGE_KEY = "mantra-fe-preferences";
 
-export const WAKE_PHRASES = ["bumblebee", "computer", "jarvis"] as const;
+export const WAKE_PHRASES = ["jarvis", "computer", "bumblebee"] as const;
 export type WakePhrase = (typeof WAKE_PHRASES)[number];
 
 export type Preferences = {
@@ -23,12 +23,12 @@ export type Preferences = {
 };
 
 export const DEFAULT_PREFERENCES: Preferences = {
-  wakePhrase: "bumblebee",
-  language: "en-US",
+  wakePhrase: "jarvis",
+  language: "en-GB",
   recognitionEngine: "web-speech",
   whisperModel: WHISPER_MODELS[0].id,
   midiNote: 60,
-  feedbackLevel: "minimal",
+  feedbackLevel: "none",
   feedbackDelivery: "off",
   autoListen: false,
   continuousListening: false

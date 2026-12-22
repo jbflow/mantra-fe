@@ -16,11 +16,13 @@ export default function SelectField<T extends string>({ id, label, value, option
   const tipId = useId();
   return (
     <>
-      <label className="field-label" htmlFor={id}>{label}</label>
+      <div className="field-heading">
+        <label className="field-label" htmlFor={id}>{label}</label>
+        {tip && <InfoTip id={tipId} label={label} text={tip} />}
+      </div>
       <select id={id} value={value} aria-describedby={tip ? tipId : undefined} onChange={(event) => onChange(event.target.value as T)}>
         {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select>
-      {tip && <InfoTip id={tipId} label={label} text={tip} />}
     </>
   );
 }

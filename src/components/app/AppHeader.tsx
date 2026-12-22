@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ConnectionStatus } from "@/domains/session/types";
 import type { DawSessionState } from "@/domains/websocket";
+import InfoTip from "@/components/shared/InfoTip";
 import ThemeToggle from "./ThemeToggle";
 
 type Props = {
@@ -11,6 +12,7 @@ type Props = {
   onForgetDevice: () => void;
   onConnect: () => void;
   onDisconnect: () => void;
+  onShowTour: () => void;
 };
 
 const CONNECTION_ANNOUNCEMENTS: Record<ConnectionStatus, string> = {
@@ -21,7 +23,7 @@ const CONNECTION_ANNOUNCEMENTS: Record<ConnectionStatus, string> = {
 };
 
 export default function AppHeader({
-  connectionStatus, announceConnection, sessionState, onForgetDevice, onConnect, onDisconnect
+  connectionStatus, announceConnection, sessionState, onForgetDevice, onConnect, onDisconnect, onShowTour
 }: Props) {
   const [announcement, setAnnouncement] = useState("");
   const previousStatus = useRef(connectionStatus);
@@ -35,12 +37,14 @@ export default function AppHeader({
 
   return (
     <header className="topbar">
-      <h1>
-        <a className="brand-lockup" href="#main" aria-label="Music Mantra home">
-          <span className="brand-mark" aria-hidden="true">M</span>
-          <span className="brand-name">Music Mantra</span>
-        </a>
-      </h1>
+      <div className="brand-group">
+        <h1>
+          <a className="brand-lockup" href="#main" aria-label="Music Mantra home">
+            <span className="brand-name">Music Mantra</span>
+          </a>
+        </h1>
+        <InfoTip id="header-tour-tip" label="the welcome tour" text="Reopen the welcome tour." onClick={onShowTour} />
+      </div>
       <div className="topbar-status">
         <span className={`status-dot status-${connectionStatus}`} aria-hidden="true" />
         <span>ABLETON</span>

@@ -475,4 +475,22 @@ describe("AppController - Live session state", () => {
     await typeCommand("solo it");
     expect(socket!.send).toHaveBeenCalledTimes(sent);
   });
+
+  it("opens the first-visit tour only after the install prompt has been closed", async () => {
+    window.localStorage.setItem("mantra-fe-preferences", JSON.stringify({ autoConnect: true, rememberDevice: false }));
+    await mount();
+    const socket = MockWebSocket.instances.at(-1)!;
+    await act(async () => socket.open(false));
+    socket.authError = "invalid_code";
+    await enterPairingCode();
+
+    const installDialog = () => container.querySelector("#script-install-title")!.closest("dialog")!;
+    expect(installDialog().open).toBe(true);
+    expect(container.querySelector(".app-tour")).toBeNull();
+
+    const close = Array.from(installDialog().querySelectorAll<HTMLButtonElement>("button")).find((button) => button.textContent === "Close")!;
+    await act(async () => close.click());
+    expect(installDialog().open).toBe(false);
+    expect(container.querySelector(".app-tour")).not.toBeNull();
+  });
 });

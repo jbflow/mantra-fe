@@ -94,7 +94,7 @@ describe("AppController - voice and connection lifecycle", () => {
     const firstDetector = wake.instances[0];
     const phrase = container.querySelector<HTMLSelectElement>("#wake-phrase")!;
     await act(async () => {
-      phrase.value = "jarvis";
+      phrase.value = "computer";
       phrase.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(firstDetector.stop).toHaveBeenCalled();
@@ -104,12 +104,12 @@ describe("AppController - voice and connection lifecycle", () => {
 
     const language = container.querySelector<HTMLSelectElement>("#speech-language")!;
     await act(async () => {
-      language.value = "en-GB";
+      language.value = "en-US";
       language.dispatchEvent(new Event("change", { bubbles: true }));
     });
     expect(speech.initialize).toHaveBeenCalledTimes(2);
     expect(JSON.parse(window.localStorage.getItem("mantra-fe-preferences")!))
-      .toMatchObject({ wakePhrase: "jarvis", language: "en-GB" });
+      .toMatchObject({ wakePhrase: "computer", language: "en-US" });
   });
 
   it("switches recognition engines and preserves model selection and loading state", async () => {

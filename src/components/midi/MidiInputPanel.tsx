@@ -1,3 +1,5 @@
+import InfoTip from "@/components/shared/InfoTip";
+
 type Props = {
   midiReady: boolean;
   midiInputs: string[];
@@ -19,7 +21,10 @@ export default function MidiInputPanel({
       <div className="section-title-row">
         <div>
           <p className="eyebrow">02 / DEVICES</p>
-          <h2 id="device-heading">MIDI input</h2>
+          <div className="heading-with-tip">
+            <h2 id="device-heading">MIDI input</h2>
+            <InfoTip id="midi-input-tip" label="MIDI input" text="Pick the device Mantra listens to. Learn key maps the Speak button to a note from your hardware controller." />
+          </div>
         </div>
         <span className={`connection-label ${midiReady ? "is-connected" : ""}`}>{midiReady ? "READY" : "OFF"}</span>
       </div>
