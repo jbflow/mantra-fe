@@ -8,6 +8,7 @@
     "dev": "next dev --turbopack",
     "prebuild": "node scripts/fetch-remote-script.mjs",
     "build": "next build --webpack",
+    "postbuild": "node scripts/write-csp-hashes.mjs",
     "start": "next start",
     "lint": "next lint",
     "test": "vitest run"
