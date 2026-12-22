@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ConnectionStatus } from "@/domains/session/types";
 import type { DawSessionState } from "@/domains/websocket";
+import ThemeToggle from "./ThemeToggle";
 
 type Props = {
   connectionStatus: ConnectionStatus;
@@ -65,6 +66,7 @@ export default function AppHeader({
         </button>
         <button className="button button-secondary" type="button" onClick={onDisconnect} disabled={connectionStatus === "disconnected"}>Disconnect</button>
         <button className="button button-secondary" type="button" onClick={onForgetDevice}>Forget</button>
+        <ThemeToggle />
       </div>
     </header>
   );

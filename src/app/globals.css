@@ -175,6 +175,9 @@ a:focus-visible {
 .toggle-label input { width: 16px; height: 16px; accent-color: var(--green); }
 .wake-toggle { padding: var(--space-3) 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .toggle-row { display: flex; align-items: center; gap: 6px; }
+.theme-toggle { width: 44px; height: 44px; flex: none; display: inline-grid; place-items: center; padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-round); background: var(--surface); cursor: pointer; transition: transform 400ms ease-in-out; }
+.theme-toggle svg { width: 28px; height: 28px; }
+.theme-toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .info-tip { position: relative; display: inline-flex; flex: none; align-self: flex-start; }
 select + .info-tip { margin-top: 6px; }
 .info-tip-trigger { width: 24px; height: 24px; padding: 0; border: 1px solid var(--control-border); border-radius: var(--radius-round); background: var(--surface); color: var(--ink); font-size: var(--font-size-body-small); font-weight: 700; line-height: 1; cursor: help; }
@@ -295,7 +298,8 @@ select + .info-tip { margin-top: 6px; }
   .info-tip-bubble,
   .pairing-dots span,
   .button,
-  .speak-button {
+  .speak-button,
+  .theme-toggle {
     animation: none;
     transition: none;
   }
