@@ -1,11 +1,11 @@
 {
   "remoteScript": {
-    "range": ">=0.4.0 <0.5.0",
+    "range": ">=0.5.0-beta <0.6.0",
     "protocolVersion": 2,
     "package": {
-      "version": "0.4.1",
-      "url": "/downloads/mantra-remote-script-0.4.1.zip",
-      "sha256": "2b15d2390f00b2e54a087eec6399436f37678f5f53c511bb97f4652c0f9f3fcb"
+      "version": "0.5.0-beta",
+      "url": "/downloads/mantra-remote-script-0.5.0-beta.zip",
+      "sha256": "88c131b350afd7861a794f285cc8b7f75f77131eef5b01c17ec6d81893e9986b"
     }
   },
   "engine": "0.2.0-beta.1",
