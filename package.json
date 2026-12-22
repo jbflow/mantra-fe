@@ -3,6 +3,7 @@
   "name": "mantra-fe",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "predev": "node scripts/fetch-remote-script.mjs",
     "dev": "next dev --turbopack",

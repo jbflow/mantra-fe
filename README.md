@@ -15,6 +15,19 @@ documented in the central Mantra guides:
 - [Connect Ableton Live](https://github.com/jbflow/mantra/blob/dev/docs/ABLETON_LIVE.md)
 - [Troubleshooting](https://github.com/jbflow/mantra/blob/dev/docs/TROUBLESHOOTING.md)
 
+### Supported browsers
+
+Mantra supports Chromium-based desktop browsers (Chrome, Edge, Brave and similar) and Chrome on
+Android. Other browsers show a notice, but the page still loads. Install and microphone features are
+built for Chromium.
+
+### Phones
+
+Mantra runs in a phone browser, but the phone cannot install the Remote Script. The Remote Script must
+be installed on the computer running Ableton Live. On a phone, the app shows that requirement instead
+of the install popup. The phone then needs to reach the computer's local address, which is not yet
+covered by the guides above.
+
 ### Install or update the Remote Script from the app
 
 The app shows an install popup on your first visit, and again whenever Live reports a Remote Script
@@ -28,9 +41,10 @@ context such as `localhost`. Restart Live after installing, then set Control Sur
 the folder picker is unavailable, the dialog shows the package URL and SHA-256 for a manual install.
 
 The package is pinned in `src/domains/compatibility/compatibility.json` (`remoteScript.package`).
+Changing the pin is a release step; see [RELEASING.md](https://github.com/jbflow/mantra/blob/dev/docs/RELEASING.md).
 `scripts/fetch-remote-script.mjs` runs before `dev` and `build`. It downloads that version from the
 `mantra-remote-script` GitHub release into `public/downloads/` (git-ignored) and fails if the SHA-256
-does not match. To test against a local build of the package, serve it and set
+does not match. To test against a local build of the package, serve it over HTTP and set
 `MANTRA_REMOTE_SCRIPT_RELEASES` to the base URL, for example `http://127.0.0.1:8799`, so the fetch
 reads `<base>/v<version>/<file>`.
 
@@ -71,7 +85,7 @@ For architecture, speech privacy, and network/download details, see the central
 
 ## Develop
 
-Requirements: Node.js 20+ and npm. From this repository:
+Requirements: Node.js 22 (the version CI uses) and npm. From this repository:
 
 ```sh
 npm ci
@@ -80,7 +94,8 @@ npm run dev
 
 Open `http://localhost:3000`. To use microphone features locally, allow browser microphone access.
 The hosted app requires HTTPS for microphone access; localhost is treated as a secure context by
-modern browsers.
+modern browsers. The `dev` and `build` scripts fetch the pinned Remote Script first, so set
+`MANTRA_REMOTE_SCRIPT_RELEASES` when working offline or against a local package build.
 
 Useful checks:
 
@@ -100,6 +115,12 @@ For the sibling repository layout and cross-component test pipeline, see the
 [contributor guide](https://github.com/jbflow/mantra/blob/dev/docs/CONTRIBUTING.md) and
 [mantra-docker README](https://github.com/jbflow/mantra-docker/blob/main/README.md). Mock-based
 tests do not replace testing the Remote Script in a real Ableton Live installation.
+
+## License
+
+Mantra's frontend is released under the [MIT License](LICENSE). Third-party components, including
+Apache-2.0 speech components and their keyword terms, are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ---
 
