@@ -9,18 +9,25 @@ const VERSION_FILE = "version.py";
 export type ScriptPackage = typeof manifest.remoteScript.package;
 
 type WindowWithDirectoryPicker = Window & {
-  showDirectoryPicker?: (options?: { id?: string; mode?: "read" | "readwrite" }) => Promise<FileSystemDirectoryHandle>;
+  showDirectoryPicker?: (options?: {
+    id?: string;
+    mode?: "read" | "readwrite";
+    startIn?: "desktop" | "documents" | "downloads" | "music" | "pictures" | "videos";
+  }) => Promise<FileSystemDirectoryHandle>;
 };
 
 /** Whether this browser can write into a folder the user picks (Chromium's File System Access API). */
 export const canPickFolder = () =>
   typeof window !== "undefined" && typeof (window as WindowWithDirectoryPicker).showDirectoryPicker === "function";
 
-/** Must be called directly from a user gesture handler. */
+/**
+ * Must be called directly from a user gesture handler. The picker opens in Music, where Live's User Library
+ * normally lives, and the stable id makes Chrome reopen the last folder chosen for Mantra.
+ */
 export const pickRemoteScriptsFolder = (): Promise<FileSystemDirectoryHandle> => {
   const picker = (window as WindowWithDirectoryPicker).showDirectoryPicker;
   if (!picker) throw new Error("This browser cannot write to a folder directly");
-  return picker({ id: "mantra-remote-scripts", mode: "readwrite" });
+  return picker({ id: "mantra-remote-scripts", mode: "readwrite", startIn: "music" });
 };
 
 const isNotFound = (error: unknown) => error instanceof DOMException && error.name === "NotFoundError";
