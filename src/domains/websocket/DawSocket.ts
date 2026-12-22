@@ -251,7 +251,8 @@ export class DawSocket {
       this.rejectPendingRevocation(new Error("Connection closed before device revocation was confirmed"));
       if (!this.stopped) {
         this.emitter.emit("disconnected", { code: e.code, reason: e.reason });
-        this.rotatePortAndRetry(!wasAuthenticated);
+        if (wasAuthenticated) this.retryAfterDrop();
+        else this.rotatePortAndRetry();
       }
     };
   }
@@ -412,10 +413,10 @@ export class DawSocket {
   }
 
   /**
-   * Try the next port and schedule the next attempt, or stop once the sweeps are used up.
+   * Count a failed attempt, then try the next port, or stop once the sweeps are used up.
    * Ports within one sweep are tried back to back; only the pause between sweeps waits `retryMs`.
    */
-  private rotatePortAndRetry(rotate = true) {
+  private rotatePortAndRetry() {
     if (this.stopped || this.retryTimer !== undefined) return;
     this.failedAttempts += 1;
     if (this.failedAttempts >= CONNECT_SWEEPS * (this.endPort - this.startPort + 1)) {
@@ -425,11 +426,18 @@ export class DawSocket {
       this.rejectPendingConnection(error);
       return;
     }
-    let delay = this.retryMs;
-    if (rotate) {
-      this.port = this.port < this.endPort ? this.port + 1 : this.startPort;
-      if (this.port !== this.startPort) delay = 0;
-    }
+    this.port = this.port < this.endPort ? this.port + 1 : this.startPort;
+    this.scheduleAttempt(this.port === this.startPort ? this.retryMs : 0);
+  }
+
+  /** After a dropped connection, retry the same port once, then start a fresh set of sweeps. */
+  private retryAfterDrop() {
+    if (this.stopped || this.retryTimer !== undefined) return;
+    this.failedAttempts = 0;
+    this.scheduleAttempt(this.retryMs);
+  }
+
+  private scheduleAttempt(delay: number) {
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;
       this.open();

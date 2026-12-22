@@ -220,6 +220,25 @@ describe("DawSocket device authentication", () => {
     expect(socket.isOpen()).toBe(true);
   });
 
+  it("gives a dropped connection three full sweeps of each port, starting on the same port", async () => {
+    store.credential = await createDeviceCredential();
+    socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, "", true, store);
+    void socket.connect().catch(() => undefined);
+    wsMock = MockWebSocket.instances[0]!;
+    await begin(wsMock);
+    await approve(wsMock);
+    vi.useFakeTimers();
+    wsMock.$close(1006, "connection lost");
+    for (let attempt = 0; attempt < 24; attempt++) {
+      vi.advanceTimersByTime(1_000);
+      MockWebSocket.instances.at(-1)!.$close(1006, "connection refused");
+    }
+    vi.advanceTimersByTime(60_000);
+    const retries = MockWebSocket.instances.slice(1).map((instance) => instance.url);
+    const ports = Array.from({ length: 8 }, (_, index) => `ws://localhost:${39031 + index}`);
+    expect(retries).toEqual([...ports, ...ports, ...ports]);
+  });
+
   it("keeps the initial connection pending while searching the localhost ports", async () => {
     vi.useFakeTimers();
     socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, "123456", false, store);
