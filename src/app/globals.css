@@ -1,37 +1,42 @@
 @import "tailwindcss";
 
+/*
+ * Dark is the default palette (matrix green accent, tao-blue for links and focus).
+ * The theme script sets the `dark` class on <html>; without it the light palette below applies.
+ * Text pairs meet WCAG 2.1 AA (4.5:1) on canvas, surface and surface-muted.
+ */
 :root {
-  color-scheme: light;
-  --canvas: #f6f5f0;
-  --surface: #fffefa;
-  --surface-muted: #f0efe9;
-  --ink: #292e2a;
-  --muted: #5c6660;
-  --line: #e5e2d9;
-  --line-strong: #d2cec4;
-  --control-border: #8a8f88;
-  --green: #254d3a;
-  --green-hover: #1f4231;
-  --green-soft: #e6eee8;
-  --green-soft-hover: #d9e6dc;
-  --green-border: #c8d7cb;
-  --ink-hover: #3a4540;
-  --coral: #c45e4b;
-  --coral-strong: #963f32;
-  --coral-soft: #f6e8e3;
-  --coral-border: #e6c1b8;
-  --blue: #477e9a;
-  --blue-soft: #e3edf3;
-  --blue-strong: #376985;
-  --success: #4e8060;
-  --warning: #ae7a29;
-  --warning-strong: #805c1d;
-  --warning-soft: #f5eddd;
-  --warning-border: #e4d1aa;
-  --status-idle: #9aa49c;
-  --focus-ring: #3f8462;
-  --shadow: 0 2px 12px rgb(41 46 42 / 4%);
-  --shadow-selected: 0 1px 4px rgb(41 46 42 / 4%);
+  color-scheme: dark;
+  --canvas: #070a08;
+  --surface: #0e140f;
+  --surface-muted: #151e17;
+  --ink: #e8f5ea;
+  --muted: #a7bcab;
+  --line: #1f2c22;
+  --line-strong: #32463a;
+  --control-border: #6f8a78;
+  --green: #00ff41;
+  --green-hover: #33ff6b;
+  --green-soft: #0b2615;
+  --green-soft-hover: #123a20;
+  --green-border: #1c5c30;
+  --ink-hover: #c9ddcd;
+  --coral: #ff7b68;
+  --coral-strong: #ffa395;
+  --coral-soft: #2a1311;
+  --coral-border: #5c2a24;
+  --blue: #38bdf8;
+  --blue-soft: #0c2535;
+  --blue-strong: #7dd3fc;
+  --success: #3ddc84;
+  --warning: #fbbf24;
+  --warning-strong: #fde68a;
+  --warning-soft: #2a200c;
+  --warning-border: #5a4514;
+  --status-idle: #5f6f64;
+  --focus-ring: #38bdf8;
+  --shadow: 0 2px 12px rgb(0 0 0 / 40%);
+  --shadow-selected: 0 1px 4px rgb(0 0 0 / 30%);
 
   --space-1: 4px;
   --space-2: 8px;
@@ -59,6 +64,40 @@
   --control-height: 36px;
   --control-height-field: 38px;
   --control-height-large: 40px;
+}
+
+html:not(.dark) {
+  color-scheme: light;
+  --canvas: #f6f5f0;
+  --surface: #fffefa;
+  --surface-muted: #f0efe9;
+  --ink: #292e2a;
+  --muted: #5c6660;
+  --line: #e5e2d9;
+  --line-strong: #d2cec4;
+  --control-border: #8a8f88;
+  --green: #254d3a;
+  --green-hover: #1f4231;
+  --green-soft: #e6eee8;
+  --green-soft-hover: #d9e6dc;
+  --green-border: #c8d7cb;
+  --ink-hover: #3a4540;
+  --coral: #a14a3b;
+  --coral-strong: #963f32;
+  --coral-soft: #f6e8e3;
+  --coral-border: #e6c1b8;
+  --blue: #376985;
+  --blue-soft: #e3edf3;
+  --blue-strong: #2f5d77;
+  --success: #3d6b4f;
+  --warning: #7a5619;
+  --warning-strong: #805c1d;
+  --warning-soft: #f5eddd;
+  --warning-border: #e4d1aa;
+  --status-idle: #9aa49c;
+  --focus-ring: #376985;
+  --shadow: 0 2px 12px rgb(41 46 42 / 4%);
+  --shadow-selected: 0 1px 4px rgb(41 46 42 / 4%);
 }
 
 @theme inline {
@@ -104,7 +143,7 @@ a:focus-visible {
 .app-shell { min-height: 100vh; display: flex; flex-direction: column; }
 .topbar { height: 72px; display: flex; align-items: center; gap: var(--space-6); padding: 0 var(--space-7); background: var(--surface); border-bottom: 1px solid var(--line); }
 .brand-lockup { display: flex; align-items: center; gap: 11px; color: var(--ink); text-decoration: none; min-width: 220px; }
-.brand-mark { width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--radius-lg); color: white; background: var(--green); font-size: var(--font-size-section); font-weight: 750; }
+.brand-mark { width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--radius-lg); color: var(--surface); background: var(--green); font-size: var(--font-size-section); font-weight: 750; }
 .brand-name { font-size: var(--font-size-section); font-weight: 720; letter-spacing: 0; }
 .topbar-status { display: flex; align-items: center; gap: var(--space-2); padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); color: var(--muted); font-size: var(--font-size-meta); font-weight: 700; letter-spacing: 0.08em; }
 .topbar-status strong { color: var(--ink); font-size: var(--font-size-caption); letter-spacing: 0; text-transform: capitalize; }
@@ -129,7 +168,7 @@ a:focus-visible {
 .speak-button:hover { background: var(--green-soft-hover); }
 .speak-button:active { transform: translateY(1px); }
 .speak-button-active { background: var(--coral-soft); border-color: var(--coral-border); color: var(--coral-strong); }
-.speak-button-core { width: 27px; height: 27px; display: grid; place-items: center; border-radius: var(--radius-round); background: var(--green); color: white; font-size: var(--font-size-caption); }
+.speak-button-core { width: 27px; height: 27px; display: grid; place-items: center; border-radius: var(--radius-round); background: var(--green); color: var(--surface); font-size: var(--font-size-caption); }
 .speak-button-active .speak-button-core { background: var(--coral); }
 .voice-status { min-height: 20px; margin: var(--space-2) 0 var(--space-3); color: var(--muted); text-align: center; font-size: var(--font-size-caption); }
 .toggle-label { display: flex; align-items: center; gap: 9px; color: var(--ink); font-size: var(--font-size-body-small); font-weight: 560; }
@@ -155,9 +194,9 @@ select + .info-tip { margin-top: 6px; }
 .quiet-copy { margin: 9px 0; color: var(--muted); font-size: var(--font-size-body-small); }
 .button { min-height: var(--control-height); display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 0 12px; border: 1px solid transparent; border-radius: var(--radius-md); font-size: var(--font-size-body-small); font-weight: 650; cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease; }
 .button:disabled,.icon-button:disabled { opacity: 0.42; cursor: not-allowed; }
-.button-dark { background: var(--ink); color: white; }
+.button-dark { background: var(--ink); color: var(--surface); }
 .button-dark:hover:not(:disabled) { background: var(--ink-hover); }
-.button-primary { background: var(--green); color: white; }
+.button-primary { background: var(--green); color: var(--surface); }
 .button-primary:hover:not(:disabled) { background: var(--green-hover); }
 .button-secondary { border-color: var(--control-border); background: var(--surface); color: var(--ink); }
 .button-secondary:hover:not(:disabled) { border-color: var(--green); background: var(--green-soft); }
