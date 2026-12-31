@@ -37,6 +37,8 @@ export const PAIRING_CODE_PATTERN = /^\d{6}$/u;
 export class DawSocket {
   private ws?: WebSocket;
   private port: number;
+  private readonly hosts: string[];
+  private hostIndex = 0;
   private emitter = new TinyEmitter<Events>();
   private retryTimer?: ReturnType<typeof setTimeout>;
   private stopped = true;
@@ -58,10 +60,11 @@ export class DawSocket {
 
   /**
    * Create a new DawSocket instance.
-   * @param baseUrl - Base WebSocket URL (without port).
+   * @param baseUrl - Base WebSocket URL (without port), tried first.
    * @param startPort - First port to try connecting to.
    * @param endPort - Last port to try before wrapping around.
    * @param retryMs - Delay before retrying a connection (in ms).
+   * @param fallbackBaseUrl - Base URL tried after every port on `baseUrl` has failed, e.g. a LAN host.
    */
   constructor(
     private baseUrl: string,
@@ -70,9 +73,11 @@ export class DawSocket {
     private retryMs = 10_000,
     private pairingCode = "",
     private rememberDevice = false,
-    private credentialStore: DeviceCredentialStore = new IndexedDbDeviceCredentialStore()
+    private credentialStore: DeviceCredentialStore = new IndexedDbDeviceCredentialStore(),
+    fallbackBaseUrl?: string
   ) {
     this.port = startPort;
+    this.hosts = fallbackBaseUrl ? [baseUrl, fallbackBaseUrl] : [baseUrl];
   }
 
   /** Subscribe to WebSocket events. */
@@ -104,6 +109,8 @@ export class DawSocket {
       }
     } else if (!this.ws && this.retryTimer === undefined) {
       this.failedAttempts = 0;
+      this.hostIndex = 0;
+      this.port = this.startPort;
       this.open();
     }
     return this.connectionPromise;
@@ -180,7 +187,7 @@ export class DawSocket {
 
   /** Attempt to open a WebSocket connection to the current port. */
   private open() {
-    const url = `${this.baseUrl}:${this.port}`;
+    const url = `${this.hosts[this.hostIndex]}:${this.port}`;
     console.log(`[WS] connecting → ${url}`);
     let ws: WebSocket;
     try {
@@ -415,11 +422,19 @@ export class DawSocket {
   /**
    * Count a failed attempt, then try the next port, or stop once the sweeps are used up.
    * Ports within one sweep are tried back to back; only the pause between sweeps waits `retryMs`.
+   * When a host's sweeps are used up, the next host is tried from its first port before giving up.
    */
   private rotatePortAndRetry() {
     if (this.stopped || this.retryTimer !== undefined) return;
     this.failedAttempts += 1;
     if (this.failedAttempts >= CONNECT_SWEEPS * (this.endPort - this.startPort + 1)) {
+      if (this.hostIndex < this.hosts.length - 1) {
+        this.hostIndex += 1;
+        this.failedAttempts = 0;
+        this.port = this.startPort;
+        this.scheduleAttempt(0);
+        return;
+      }
       this.stopped = true;
       const error = new Error("Could not reach Ableton Live. Open Live with the Mantra Remote Script enabled, then connect again.");
       this.emitter.emit("error", error);

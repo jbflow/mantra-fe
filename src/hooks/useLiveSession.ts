@@ -4,7 +4,8 @@ import { LiveSession, type SessionEngine } from "@/domains/session/LiveSession";
 import type { ConnectionStatus } from "@/domains/session/types";
 import type { FeedbackEvent } from "@/domains/speech/FeedbackService";
 import { DawSocket, type DawSessionState } from "@/domains/websocket";
-import { loadPhoneHost, savePhoneHost } from "@/domains/device/phone";
+import { IndexedDbDeviceCredentialStore } from "@/domains/websocket/DeviceCredentials";
+import { getStorage } from "@/domains/shared/storage";
 import { useLatest } from "./useLatest";
 import type { ScriptInfo } from "@/domains/compatibility/remoteScriptVersion";
 
@@ -14,9 +15,13 @@ type Options = {
   engine: SessionEngine;
   report: Report;
   onFeedback: (event: FeedbackEvent) => void;
-  /** A phone reaches the computer at the address saved from its IP prompt; other devices use localhost. */
-  phone: boolean;
 };
+
+// Connect tries this device first, then the LAN host that Live answers on from another device.
+const LOCAL_HOST = "ws://localhost";
+const LAN_HOST = "ws://musicmantra.local";
+// Address saved by the removed phone IP form; cleared so it does not linger in storage.
+const LEGACY_PHONE_HOST_KEY = "mantra.phoneHost";
 
 /** A pairing prompt is open from `pairing_required` until the connection succeeds or is abandoned. */
 export type PairingPrompt = {
@@ -28,12 +33,8 @@ export type PairingPrompt = {
 };
 
 /** Owns the local Ableton Live connection and exposes its status, snapshot and pairing prompt. */
-export const useLiveSession = ({ enabled, engine, report, onFeedback, phone }: Options) => {
+export const useLiveSession = ({ enabled, engine, report, onFeedback }: Options) => {
   const [status, setStatus] = useState<ConnectionStatus>("disconnected");
-  // Null on desktop (localhost); on a phone, the computer's address once one has been entered or saved.
-  const [dialHost, setDialHost] = useState<string | undefined>(undefined);
-  // An address the user just entered connects even before this browser is paired.
-  const connectRequested = useRef(false);
   const [sessionState, setSessionState] = useState<DawSessionState | null>(null);
   const [pairing, setPairing] = useState<PairingPrompt | null>(null);
   /** `null` until a challenge arrives; afterwards the version the Remote Script reported (undefined for pre-0.4 scripts). */
@@ -63,12 +64,21 @@ export const useLiveSession = ({ enabled, engine, report, onFeedback, phone }: O
   }), [report]);
 
   useEffect(() => {
-    if (phone) setDialHost(loadPhoneHost());
-  }, [phone]);
+    getStorage().removeItem(LEGACY_PHONE_HOST_KEY);
+  }, []);
 
   useEffect(() => {
     if (!enabled) return;
-    const socket = new DawSocket(`ws://${dialHost ?? "localhost"}`, 39031, 39038, 1_000, "", true);
+    const socket = new DawSocket(
+      LOCAL_HOST,
+      39031,
+      39038,
+      1_000,
+      "",
+      true,
+      new IndexedDbDeviceCredentialStore(),
+      LAN_HOST
+    );
     const session = new LiveSession(socket, engine, {
       report: sessionReport,
       onStatus: (nextStatus) => {
@@ -84,21 +94,18 @@ export const useLiveSession = ({ enabled, engine, report, onFeedback, phone }: O
     session.start();
     sessionRef.current = session;
     // Only a remembered pairing connects on load; a first visit waits for the user to press Connect.
-    // An address the user just entered connects straight away, so the pairing prompt can appear.
-    const requested = connectRequested.current;
-    connectRequested.current = false;
     let active = true;
     void socket.hasRememberedDevice().then((paired) => {
       if (!active) return;
       setRememberedDevice(paired);
-      if (paired || requested) void session.ensureConnected();
+      if (paired) void session.ensureConnected();
     });
     return () => {
       active = false;
       session.dispose();
       if (sessionRef.current === session) sessionRef.current = null;
     };
-  }, [enabled, engine, sessionReport, onFeedbackRef, dialHost]);
+  }, [enabled, engine, sessionReport, onFeedbackRef]);
 
   const getSession = useCallback(() => sessionRef.current, []);
   return {
@@ -107,19 +114,7 @@ export const useLiveSession = ({ enabled, engine, report, onFeedback, phone }: O
     pairing,
     scriptInfo,
     rememberedDevice,
-    /** The address a phone dials, or undefined on desktop. */
-    dialHost,
     getSession,
-    /** Saves the computer's address entered on a phone and connects to it. */
-    connectToHost: useCallback((address: string) => {
-      savePhoneHost(address);
-      if (address === dialHost) {
-        void sessionRef.current?.reconnect();
-        return;
-      }
-      connectRequested.current = true;
-      setDialHost(address);
-    }, [dialHost]),
     connect: useCallback(() => sessionRef.current?.reconnect(), []),
     /** Sends the code shown in Ableton Live and clears the error from the previous attempt. */
     submitPairingCode: useCallback((code: string) => {

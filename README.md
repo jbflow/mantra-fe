@@ -21,11 +21,12 @@ Mantra supports Chromium-based desktop browsers (Chrome, Edge, Brave and similar
 Android. Other browsers show a notice, but the page still loads. Install and microphone features are
 built for Chromium.
 
-### Phones
+### Phones and other computers on the network
 
-Mantra runs in a phone browser, but a phone cannot install the Remote Script or connect to Live yet.
-The Remote Script must be installed on the computer running Ableton Live, and it accepts connections
-only from that computer. On a phone, the app shows that requirement instead of the install popup.
+Connect first tries Live on the same device. If Live is not running there, it tries `musicmantra.local`,
+so a phone or another computer on the same network can reach Live without entering an address. Both
+attempts use the same PIN pairing. The computer running Live must have the Remote Script installed.
+Safari and Firefox block `ws://` connections from an HTTPS page, so this works in Chromium browsers only.
 
 ### Install or update the Remote Script from the app
 

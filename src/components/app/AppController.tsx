@@ -19,11 +19,9 @@ import AppHeader from "./AppHeader";
 import AppLayout from "./AppLayout";
 import BrowserNotice from "./BrowserNotice";
 import FirstVisitTour from "./FirstVisitTour";
-import PhoneInstallNotice from "./PhoneInstallNotice";
 import PairingDialog from "./PairingDialog";
 import RemoteScriptDialog from "./RemoteScriptDialog";
 import { evaluateRemoteScript, isNewerThanRange, type RemoteScriptState } from "@/domains/compatibility/remoteScriptVersion";
-import { isPhone, readPhoneSignals } from "@/domains/device/phone";
 import { getStorage } from "@/domains/shared/storage";
 import { markTourSeen, shouldShowTour } from "@/domains/tour/tourState";
 
@@ -40,13 +38,11 @@ export default function AppController() {
   const pauseRecognition = useCallback(() => voiceFeedbackRef.current?.pause() ?? Promise.resolve(), []);
   const resumeRecognition = useCallback(() => voiceFeedbackRef.current?.resume(), []);
   const feedback = useFeedback(preferences.feedbackLevel, preferences.feedbackDelivery, pauseRecognition, resumeRecognition);
-  const [phone, setPhone] = useState(false);
   const live = useLiveSession({
     enabled: hydrated,
     engine,
     report,
-    onFeedback: feedback.emit,
-    phone
+    onFeedback: feedback.emit
   });
   const evaluatedScriptState = evaluateRemoteScript(live.scriptInfo);
   // An older, unreadable or other-protocol script is offered the pinned install, so it is treated as `outdated`.
@@ -55,15 +51,10 @@ export default function AppController() {
     ? "outdated"
     : evaluatedScriptState;
   const [scriptDialogOpen, setScriptDialogOpen] = useState(false);
-  useEffect(() => {
-    setPhone(isPhone(readPhoneSignals()));
-  }, []);
   const [tourDue, setTourDue] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   // Set once the first connection attempt has ended, or an install prompt has been decided.
   const [installSettled, setInstallSettled] = useState(false);
-  // A phone's install notice cannot be dismissed, so it does not hold the tour back.
-  const installDialogBlocking = scriptDialogOpen && !phone;
   useEffect(() => {
     setTourDue(shouldShowTour());
   }, []);
@@ -73,8 +64,8 @@ export default function AppController() {
     setTourOpen(false);
   }, []);
   useEffect(() => {
-    if (tourDue && installSettled && !installDialogBlocking) setTourOpen(true);
-  }, [tourDue, installSettled, installDialogBlocking]);
+    if (tourDue && installSettled && !scriptDialogOpen) setTourOpen(true);
+  }, [tourDue, installSettled, scriptDialogOpen]);
   useAnnouncements(feedback.emit, errorState);
 
   // The install popup opens in two cases only:
@@ -172,16 +163,14 @@ export default function AppController() {
           onCancel={live.disconnect}
         />
       }
-      installDialog={phone
-        ? scriptDialogOpen && <PhoneInstallNotice address={live.dialHost} onConnect={live.connectToHost} />
-        : (
-          <RemoteScriptDialog
-            open={scriptDialogOpen}
-            state={scriptState}
-            reportedVersion={live.scriptInfo?.scriptVersion}
-            onClose={() => setScriptDialogOpen(false)}
-          />
-        )}
+      installDialog={(
+        <RemoteScriptDialog
+          open={scriptDialogOpen}
+          state={scriptState}
+          reportedVersion={live.scriptInfo?.scriptVersion}
+          onClose={() => setScriptDialogOpen(false)}
+        />
+      )}
       voicePanel={
         <VoiceControlPanel
           wakePhrase={preferences.wakePhrase}

@@ -502,4 +502,20 @@ describe("AppController - Live session state", () => {
     expect(MockWebSocket.instances).toHaveLength(0);
     expect(container.querySelector(".app-tour")).toBeNull();
   });
+
+  it("tries musicmantra.local after every localhost port refuses, with no manual host field", async () => {
+    await mount();
+    expect(container.querySelector("#phone-host")).toBeNull();
+    vi.useFakeTimers();
+    await connect();
+    expect(MockWebSocket.instances[0]!.url).toBe("ws://localhost:39031");
+    for (let attempt = 0; attempt < 24; attempt++) {
+      await act(async () => {
+        MockWebSocket.instances.at(-1)!.close();
+        vi.advanceTimersByTime(attempt % 8 === 7 ? 1_000 : 1);
+      });
+    }
+    expect(MockWebSocket.instances.at(-1)!.url).toBe("ws://musicmantra.local:39031");
+    vi.useRealTimers();
+  });
 });
