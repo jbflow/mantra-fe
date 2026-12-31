@@ -26,7 +26,11 @@ export type LiveSessionHost = {
   onFeedback: (event: FeedbackEvent) => void;
   onPairingRequired?: (expiresIn: number) => void;
   onScriptInfo?: (info: { scriptVersion?: string; protocolVersion?: number }) => void;
+  /** Null once the connection that announced the bootstrap page has ended. */
+  onLanBootstrap?: (info: LanBootstrapInfo | null) => void;
 };
+
+export type LanBootstrapInfo = { url: string; fingerprint?: string };
 
 const describeDetails = (details: unknown) =>
   details === undefined ? "" : `: ${typeof details === "string" ? details : JSON.stringify(details)}`;
@@ -243,6 +247,7 @@ export class LiveSession {
     this.lastIntent = undefined;
     this.ledger.reset();
     this.host.onSession(null);
+    this.host.onLanBootstrap?.(null);
   }
 
   private onConnected = () => {
@@ -280,6 +285,7 @@ export class LiveSession {
     else if (message.type === "result") this.onResult(message);
     else if (message.type === "error") this.onProtocolError(message);
     else if (message.type === "state") this.onState(message.state);
+    else if (message.type === "lanBootstrap") this.host.onLanBootstrap?.({ url: message.url, fingerprint: message.fingerprint });
   };
 
   private onAck(message: Extract<DawMessage, { type: "ack" }>) {

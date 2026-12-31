@@ -69,4 +69,5 @@ export type DawMessage =
   | { type: "result"; id: string; status: "ok" | "error"; details?: unknown }
   | { type: "error"; code: "BAD_REQUEST" | "INTERNAL_ERROR"; message: string }
   | { type: "state"; state: DawSessionState | null }
+  | { type: "lanBootstrap"; url: string; fingerprint?: string }
   | { type: "pong" };

@@ -113,6 +113,33 @@ describe("AppController - Live session state", () => {
     expect(container.textContent).toContain("playing");
   });
 
+  it("shows a QR code for the phone setup page and its CA fingerprint until the connection ends", async () => {
+    await mount();
+    const socket = await say("play");
+    expect(container.querySelector(".lan-bootstrap-section")).toBeNull();
+    await act(async () => {
+      socket!.receive({ type: "lanBootstrap", url: "http://192.168.1.20:39039/", fingerprint: "AB:CD:EF" });
+    });
+    const qr = container.querySelector<HTMLImageElement>("img.lan-bootstrap-qr");
+    expect(qr?.getAttribute("alt")).toContain("http://192.168.1.20:39039/");
+    expect(qr?.getAttribute("src")).toMatch(/^data:image\/svg\+xml/);
+    expect(container.textContent).toContain("CA fingerprint: AB:CD:EF");
+    await act(async () => {
+      socket!.onclose?.({ code: 1006, reason: "" });
+    });
+    expect(container.querySelector(".lan-bootstrap-section")).toBeNull();
+  });
+
+  it("omits the fingerprint line when Live announces the setup page without one", async () => {
+    await mount();
+    const socket = await say("play");
+    await act(async () => {
+      socket!.receive({ type: "lanBootstrap", url: "http://192.168.1.20:39039/" });
+    });
+    expect(container.querySelector("img.lan-bootstrap-qr")).not.toBeNull();
+    expect(container.textContent).not.toContain("CA fingerprint");
+  });
+
   it("accepts a session with unavailable display values", async () => {
     await mount();
     const socket = await say("play");

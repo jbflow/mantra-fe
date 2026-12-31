@@ -159,6 +159,8 @@ a:focus-visible {
 .control-rail,.workflow-panel,.activity-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
 .control-rail { align-self: start; }
 .control-section { padding: var(--space-6); }
+.lan-bootstrap-qr { display: block; width: 160px; height: 160px; margin: 0 0 var(--space-3); background: #fff; }
+.lan-bootstrap-url,.lan-bootstrap-fingerprint { margin: var(--space-2) 0 0; overflow-wrap: anywhere; font-size: var(--font-size-micro); }
 .device-section { border-top: 1px solid var(--line); background: var(--surface-muted); border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
 .section-title-row,.panel-heading,.editor-title-row,.actions-heading,.action-title { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .section-title-row { margin-bottom: var(--space-4); }

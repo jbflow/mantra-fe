@@ -19,6 +19,7 @@ import AppHeader from "./AppHeader";
 import AppLayout from "./AppLayout";
 import BrowserNotice from "./BrowserNotice";
 import FirstVisitTour from "./FirstVisitTour";
+import LanBootstrapPanel from "./LanBootstrapPanel";
 import PairingDialog from "./PairingDialog";
 import RemoteScriptDialog from "./RemoteScriptDialog";
 import { evaluateRemoteScript, isNewerThanRange, type RemoteScriptState } from "@/domains/compatibility/remoteScriptVersion";
@@ -218,6 +219,7 @@ export default function AppController() {
           onEnableMidi={() => void midi.enable()}
         />
       }
+      lanBootstrapPanel={<LanBootstrapPanel bootstrap={live.lanBootstrap} />}
       error={error}
       workflowBuilder={
         <WorkflowBuilder

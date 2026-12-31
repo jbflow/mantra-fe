@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Report } from "@/domains/activity";
-import { LiveSession, type SessionEngine } from "@/domains/session/LiveSession";
+import { LiveSession, type LanBootstrapInfo, type SessionEngine } from "@/domains/session/LiveSession";
 import type { ConnectionStatus } from "@/domains/session/types";
 import type { FeedbackEvent } from "@/domains/speech/FeedbackService";
 import { DawSocket, liveEndpointFor, type DawSessionState } from "@/domains/websocket";
@@ -36,6 +36,8 @@ export const useLiveSession = ({ enabled, engine, report, onFeedback }: Options)
   const [pairing, setPairing] = useState<PairingPrompt | null>(null);
   /** `null` until a challenge arrives; afterwards the version the Remote Script reported (undefined for pre-0.4 scripts). */
   const [scriptInfo, setScriptInfo] = useState<ScriptInfo | null>(null);
+  /** Phone setup page announced by Live for the current connection; cleared when it ends. */
+  const [lanBootstrap, setLanBootstrap] = useState<LanBootstrapInfo | null>(null);
   // Null until the pairing check finishes; false means no connection is made on load.
   const [rememberedDevice, setRememberedDevice] = useState<boolean | null>(null);
   const sessionRef = useRef<LiveSession | null>(null);
@@ -87,6 +89,7 @@ export const useLiveSession = ({ enabled, engine, report, onFeedback }: Options)
       onSession: setSessionState,
       onPairingRequired: (expiresIn) => setPairing({ expiresIn }),
       onScriptInfo: setScriptInfo,
+      onLanBootstrap: setLanBootstrap,
       onFeedback: (event) => onFeedbackRef.current(event)
     });
     session.start();
@@ -111,6 +114,7 @@ export const useLiveSession = ({ enabled, engine, report, onFeedback }: Options)
     sessionState,
     pairing,
     scriptInfo,
+    lanBootstrap,
     rememberedDevice,
     getSession,
     connect: useCallback(() => sessionRef.current?.reconnect(), []),
