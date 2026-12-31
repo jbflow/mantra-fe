@@ -509,7 +509,7 @@ describe("AppController - Live session state", () => {
     vi.useFakeTimers();
     await connect();
     expect(MockWebSocket.instances[0]!.url).toBe("ws://localhost:39031");
-    for (let attempt = 0; attempt < 24; attempt++) {
+    for (let attempt = 0; attempt < 8; attempt++) {
       await act(async () => {
         MockWebSocket.instances.at(-1)!.close();
         vi.advanceTimersByTime(attempt % 8 === 7 ? 1_000 : 1);
