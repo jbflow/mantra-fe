@@ -73,6 +73,14 @@ const approve = async (socket: MockWebSocket) => {
   await socket.$msg({ type: "auth_ok", version: 2 });
 };
 
+/** Refuses each attempt in turn, advancing timers as the real sweep would (retryMs only between sweeps). */
+const refuseAttempts = (count: number) => {
+  for (let attempt = 0; attempt < count; attempt++) {
+    MockWebSocket.instances.at(-1)!.$close(1006, "connection refused");
+    vi.advanceTimersByTime(attempt % 8 === 7 ? 1_000 : 1);
+  }
+};
+
 describe("DawSocket device authentication", () => {
   let socket: DawSocket;
   let wsMock: MockWebSocket;
@@ -275,6 +283,42 @@ describe("DawSocket device authentication", () => {
     vi.advanceTimersByTime(60_000);
     expect(MockWebSocket.instances).toHaveLength(24);
     expect((await outcome)?.message).toContain("Could not reach Ableton Live");
+  });
+
+  it("tries the fallback host on every port once localhost is refused, then connects there", async () => {
+    vi.useFakeTimers();
+    socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, "123456", false, store, "ws://musicmantra.local");
+    const pending = socket.connect();
+    refuseAttempts(24);
+    expect(MockWebSocket.instances.slice(0, 24).every((instance) => instance.url.startsWith("ws://localhost:"))).toBe(true);
+    wsMock = MockWebSocket.instances.at(-1)!;
+    expect(wsMock.url).toBe("ws://musicmantra.local:39031");
+    await begin(wsMock);
+    await approve(wsMock);
+    await pending;
+    expect(socket.isOpen()).toBe(true);
+  });
+
+  it("reports one failure after both hosts are refused, and a new connect starts again on localhost", async () => {
+    vi.useFakeTimers();
+    socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, "123456", false, store, "ws://musicmantra.local");
+    const outcome = socket.connect().then(() => undefined, (error: Error) => error);
+    refuseAttempts(48);
+    expect((await outcome)?.message).toContain("Could not reach Ableton Live");
+    expect(MockWebSocket.instances).toHaveLength(48);
+    void socket.connect().catch(() => undefined);
+    expect(MockWebSocket.instances.at(-1)!.url).toBe("ws://localhost:39031");
+  });
+
+  it("does not fall back to the LAN host after Live rejects the pairing code", async () => {
+    vi.useFakeTimers();
+    socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, "123456", false, store, "ws://musicmantra.local");
+    void socket.connect().catch(() => undefined);
+    wsMock = MockWebSocket.instances[0]!;
+    await begin(wsMock);
+    await wsMock.$msg({ type: "auth_error", version: 2, code: "invalid_code" });
+    vi.advanceTimersByTime(60_000);
+    expect(MockWebSocket.instances).toHaveLength(1);
   });
 
   it("does not repeatedly submit a rejected pairing code", async () => {
