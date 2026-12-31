@@ -3,7 +3,7 @@ import type { Report } from "@/domains/activity";
 import { LiveSession, type SessionEngine } from "@/domains/session/LiveSession";
 import type { ConnectionStatus } from "@/domains/session/types";
 import type { FeedbackEvent } from "@/domains/speech/FeedbackService";
-import { DawSocket, type DawSessionState } from "@/domains/websocket";
+import { DawSocket, liveEndpointFor, type DawSessionState } from "@/domains/websocket";
 import { IndexedDbDeviceCredentialStore } from "@/domains/websocket/DeviceCredentials";
 import { getStorage } from "@/domains/shared/storage";
 import { useLatest } from "./useLatest";
@@ -17,9 +17,6 @@ type Options = {
   onFeedback: (event: FeedbackEvent) => void;
 };
 
-// Connect tries this device first, then the LAN host that Live answers on from another device.
-const LOCAL_HOST = "ws://localhost";
-const LAN_HOST = "ws://musicmantra.local";
 // Address saved by the removed phone IP form; cleared so it does not linger in storage.
 const LEGACY_PHONE_HOST_KEY = "mantra.phoneHost";
 
@@ -69,15 +66,16 @@ export const useLiveSession = ({ enabled, engine, report, onFeedback }: Options)
 
   useEffect(() => {
     if (!enabled) return;
+    const endpoint = liveEndpointFor(window.location.hostname);
     const socket = new DawSocket(
-      LOCAL_HOST,
-      39031,
-      39038,
+      endpoint.baseUrl,
+      endpoint.startPort,
+      endpoint.endPort,
       1_000,
       "",
       true,
       new IndexedDbDeviceCredentialStore(),
-      LAN_HOST
+      endpoint.fallbackBaseUrl
     );
     const session = new LiveSession(socket, engine, {
       report: sessionReport,

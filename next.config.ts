@@ -1,8 +1,12 @@
 import path from "node:path";
 import type { NextConfig } from "next";
 
+// The phone build is served from the Live host over HTTPS. Its export gets its own directory so `out/` stays the musicmantra.app build.
+const phoneBuild = process.env.NEXT_PUBLIC_MANTRA_PHONE === "1";
+
 const nextConfig: NextConfig = {
   output: "export",
+  ...(phoneBuild ? { distDir: "out-phone" } : {}),
   transpilePackages: ["mantra-engine"],
   turbopack: {
     // mantra-engine is symlinked from ../mantra-engine, outside the default root.

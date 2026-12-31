@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDeviceCredential } from "@/domains/websocket/DeviceCredentials";
 import type { DeviceCredential, DeviceCredentialStore } from "@/domains/websocket/DeviceCredentials";
-import { DawSocket } from "@/domains/websocket/DawSocket";
+import { DawSocket, liveEndpointFor } from "@/domains/websocket/DawSocket";
 
 const SERVER_NONCE = "11".repeat(32);
 
@@ -434,3 +434,60 @@ const fromBase64Url = (value: string) => {
   const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
   return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0));
 };
+
+describe("DawSocket endpoint selection", () => {
+  let socket: DawSocket | undefined;
+  let store: MemoryCredentialStore;
+
+  beforeEach(() => {
+    MockWebSocket.instances.length = 0;
+    store = new MemoryCredentialStore();
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    socket?.disconnect();
+    socket = undefined;
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  const connectWith = (endpoint: ReturnType<typeof liveEndpointFor>) => {
+    socket = new DawSocket(
+      endpoint.baseUrl,
+      endpoint.startPort,
+      endpoint.endPort,
+      1_000,
+      "123456",
+      false,
+      store,
+      endpoint.fallbackBaseUrl
+    );
+    return socket.connect().then(() => undefined, (error: Error) => error);
+  };
+
+  it("phone build connects over wss to the page's own host and only the Remote Script TLS port", async () => {
+    const outcome = connectWith(liveEndpointFor("192.168.1.20", true));
+    for (let attempt = 0; attempt < 3; attempt++) {
+      MockWebSocket.instances.at(-1)!.$close(1006, "connection refused");
+      vi.advanceTimersByTime(1_000);
+    }
+    expect((await outcome)?.message).toContain("Could not reach Ableton Live");
+    expect(MockWebSocket.instances).toHaveLength(3);
+    expect(MockWebSocket.instances.every((instance) => instance.url === "wss://192.168.1.20:39041")).toBe(true);
+  });
+
+  it("phone build endpoint is selected from the build flag", async () => {
+    vi.stubEnv("NEXT_PUBLIC_MANTRA_PHONE", "1");
+    vi.resetModules();
+    const { liveEndpointFor: phoneEndpointFor } = await import("@/domains/websocket/DawSocket");
+    expect(phoneEndpointFor("lan.example").baseUrl).toBe("wss://lan.example");
+  });
+
+  it("desktop build still checks localhost first and falls back to the LAN host, whatever the page host", () => {
+    void connectWith(liveEndpointFor("192.168.1.20", false));
+    expect(MockWebSocket.instances.at(-1)!.url).toBe("ws://localhost:39031");
+    refuseAttempts(8);
+    expect(MockWebSocket.instances.at(-1)!.url).toBe("ws://musicmantra.local:39031");
+  });
+});

@@ -30,6 +30,30 @@ const HEX_64 = /^[0-9a-f]{64}$/;
 /** Matches the six-digit code Ableton Live shows for pairing. */
 export const PAIRING_CODE_PATTERN = /^\d{6}$/u;
 
+// Localhost is tried first, then the LAN host that Live answers on from another device.
+const LOCAL_HOST = "ws://localhost";
+const LAN_HOST = "ws://musicmantra.local";
+/** TLS WebSocket port the Remote Script serves to the phone build. */
+export const PHONE_WSS_PORT = 39041;
+/** Set at build time by `npm run build:phone`. */
+export const PHONE_BUILD = process.env.NEXT_PUBLIC_MANTRA_PHONE === "1";
+
+export type LiveEndpoint = {
+  baseUrl: string;
+  startPort: number;
+  endPort: number;
+  fallbackBaseUrl?: string;
+};
+
+/**
+ * Where to look for Ableton Live. The phone build is served by the Remote Script, so Live is on the
+ * page's own host over TLS. Other builds check localhost, then the LAN host.
+ */
+export const liveEndpointFor = (pageHostname: string, phoneBuild = PHONE_BUILD): LiveEndpoint =>
+  phoneBuild
+    ? { baseUrl: `wss://${pageHostname}`, startPort: PHONE_WSS_PORT, endPort: PHONE_WSS_PORT }
+    : { baseUrl: LOCAL_HOST, startPort: 39031, endPort: 39038, fallbackBaseUrl: LAN_HOST };
+
 /**
  * DawSocket manages a resilient WebSocket connection that automatically rotates ports
  * between a defined range and emits structured events using a tiny emitter.

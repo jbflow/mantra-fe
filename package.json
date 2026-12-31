@@ -10,6 +10,7 @@
     "prebuild": "node scripts/fetch-remote-script.mjs",
     "build": "next build --webpack",
     "postbuild": "node scripts/write-csp-hashes.mjs",
+    "build:phone": "NEXT_PUBLIC_MANTRA_PHONE=1 npm run build",
     "start": "next start",
     "lint": "next lint",
     "test": "vitest run"
