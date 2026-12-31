@@ -289,8 +289,8 @@ describe("DawSocket device authentication", () => {
     vi.useFakeTimers();
     socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, "123456", false, store, "ws://musicmantra.local");
     const pending = socket.connect();
-    refuseAttempts(24);
-    expect(MockWebSocket.instances.slice(0, 24).every((instance) => instance.url.startsWith("ws://localhost:"))).toBe(true);
+    refuseAttempts(8);
+    expect(MockWebSocket.instances.slice(0, 8).every((instance) => instance.url.startsWith("ws://localhost:"))).toBe(true);
     wsMock = MockWebSocket.instances.at(-1)!;
     expect(wsMock.url).toBe("ws://musicmantra.local:39031");
     await begin(wsMock);
@@ -303,9 +303,9 @@ describe("DawSocket device authentication", () => {
     vi.useFakeTimers();
     socket = new DawSocket("ws://localhost", 39031, 39038, 1_000, "123456", false, store, "ws://musicmantra.local");
     const outcome = socket.connect().then(() => undefined, (error: Error) => error);
-    refuseAttempts(48);
+    refuseAttempts(32);
     expect((await outcome)?.message).toContain("Could not reach Ableton Live");
-    expect(MockWebSocket.instances).toHaveLength(48);
+    expect(MockWebSocket.instances).toHaveLength(32);
     void socket.connect().catch(() => undefined);
     expect(MockWebSocket.instances.at(-1)!.url).toBe("ws://localhost:39031");
   });

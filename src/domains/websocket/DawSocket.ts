@@ -427,7 +427,9 @@ export class DawSocket {
   private rotatePortAndRetry() {
     if (this.stopped || this.retryTimer !== undefined) return;
     this.failedAttempts += 1;
-    if (this.failedAttempts >= CONNECT_SWEEPS * (this.endPort - this.startPort + 1)) {
+    // Earlier hosts get a single sweep so a host with nothing listening hands over to the next one quickly.
+    const sweeps = this.hostIndex < this.hosts.length - 1 ? 1 : CONNECT_SWEEPS;
+    if (this.failedAttempts >= sweeps * (this.endPort - this.startPort + 1)) {
       if (this.hostIndex < this.hosts.length - 1) {
         this.hostIndex += 1;
         this.failedAttempts = 0;
